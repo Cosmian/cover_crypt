@@ -4,13 +4,12 @@ use crate::{
     abe::policy::{BROADCAST, Name, NameRef},
     data_struct::Dict,
 };
-use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     fmt::Debug,
 };
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Attribute {
     pub(crate) id: usize,
     pub(crate) security_mode: HybridizationStatus,
@@ -40,7 +39,7 @@ impl Attribute {
 }
 
 /// A dimension is an object that contains attributes. It can be ordered or unordered.
-#[derive(Clone, Eq, PartialEq, Serialize, Deserialize, Debug)]
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub enum Dimension {
     Anarchy(BTreeMap<Name, Attribute>),
     Hierarchy(Dict<Name, Attribute>),
