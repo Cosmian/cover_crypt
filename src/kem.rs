@@ -8,7 +8,7 @@ use crate::{
 use cosmian_crypto_core::{
     CryptoBaseError,
     bytes_ser_de::{Deserializer, Serializable, Serializer},
-    reexport::rand_core::CryptoRngCore,
+    reexport::rand_core::CryptoRng,
     traits::{KEM, cyclic_group_to_kem::GenericKem},
 };
 use cosmian_openssl_provider::{hash::Sha256, kem::MonadicKEM, p256::P256};
@@ -411,7 +411,7 @@ impl Serializable for ConfigurableKemEnc {
 
 #[allow(clippy::type_complexity)]
 fn generic_keygen<const KEY_LENGTH: usize, Kem: KEM<KEY_LENGTH>>(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     tag: KemTag,
 ) -> Result<(ConfigurableKemDk, ConfigurableKemEk), Error>
 where
@@ -439,7 +439,7 @@ where
 }
 
 fn generic_enc<const KEY_LENGTH: usize, Kem: KEM<KEY_LENGTH>>(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     ek: &ConfigurableKemEk,
 ) -> Result<(Zeroizing<Vec<u8>>, ConfigurableKemEnc), Error> {
     let tag = ek.get_tag();
@@ -534,7 +534,7 @@ pub struct ConfigurableKEM;
 impl ConfigurableKEM {
     #[allow(clippy::too_many_arguments)]
     pub fn keygen(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         tag: KemTag,
         access_structure: Option<AccessStructure>,
     ) -> Result<(ConfigurableKemDk, ConfigurableKemEk), Error> {
@@ -598,7 +598,7 @@ impl ConfigurableKEM {
     }
 
     pub fn enc(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         ek: &ConfigurableKemEk,
         access_policy: Option<&AccessPolicy>,
     ) -> Result<(Zeroizing<Vec<u8>>, ConfigurableKemEnc), Error> {
@@ -662,7 +662,7 @@ impl ConfigurableKEM {
     }
 
     pub fn dec(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         dk: &ConfigurableKemDk,
         enc: &ConfigurableKemEnc,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
@@ -745,10 +745,7 @@ impl ConfigurableKEM {
 mod tests {
     use super::*;
     use crate::gen_structure;
-    use cosmian_crypto_core::{
-        CsRng, bytes_ser_de::test_serialization,
-        reexport::rand_core::SeedableRng,
-    };
+    use cosmian_crypto_core::{CsRng, bytes_ser_de::test_serialization};
 
     #[test]
     fn test_tag_serialization() {
@@ -774,9 +771,9 @@ mod tests {
 
     #[test]
     fn test_configurable_kem() {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
 
-        fn run_test(rng: &mut impl CryptoRngCore, tag: KemTag) {
+        fn run_test(rng: &mut impl CryptoRng, tag: KemTag) {
             let (dk, ek) = ConfigurableKEM::keygen(rng, tag, None).unwrap();
             test_serialization(&dk).unwrap();
             test_serialization(&ek).unwrap();

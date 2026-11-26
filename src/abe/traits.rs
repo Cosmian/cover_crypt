@@ -1,7 +1,7 @@
 use crate::AccessPolicy;
 use cosmian_crypto_core::{
     Secret,
-    reexport::rand_core::CryptoRngCore,
+    reexport::rand_core::CryptoRng,
     traits::{AE, KDF},
 };
 
@@ -17,7 +17,7 @@ pub trait KemAc<const LENGTH: usize> {
     ///
     /// Returns an error if the access policy is not valid.
     fn encaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         ek: &Self::EncapsulationKey,
         ap: &AccessPolicy,
     ) -> Result<(Secret<LENGTH>, Self::Encapsulation), Self::Error>;
@@ -27,7 +27,7 @@ pub trait KemAc<const LENGTH: usize> {
     /// Returns the encapsulated secret upon success or `None` if this key was
     /// not authorized to open this encapsulation.
     fn decaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         dk: &Self::DecapsulationKey,
         enc: &Self::Encapsulation,
     ) -> Result<Option<Secret<LENGTH>>, Self::Error>;
@@ -53,7 +53,7 @@ pub trait PkeAc<
     ///
     /// Returns an error if the access policy is not valid.
     fn encrypt(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         ek: &Self::EncryptionKey,
         ap: &AccessPolicy,
         ptx: &[u8],
@@ -64,7 +64,7 @@ pub trait PkeAc<
     /// Returns the plaintext upon success, or `None` if this key was not
     /// authorized to decrypt this ciphertext.
     fn decrypt(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         dk: &Self::DecryptionKey,
         ctx: &Self::Ciphertext,
     ) -> Result<Option<E::Plaintext>, Self::Error>;

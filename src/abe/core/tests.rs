@@ -14,9 +14,7 @@ use crate::{
     },
     test_utils::cc_keygen,
 };
-use cosmian_crypto_core::{
-    Aes256Gcm, CsRng, reexport::rand_core::SeedableRng, traits::AE_InPlace,
-};
+use cosmian_crypto_core::{Aes256Gcm, CsRng};
 use cosmian_openssl_provider::hash::Sha256;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,7 +29,7 @@ fn security_mode_ordering() {
 /// coordinate can open the resulting encapsulation.
 #[test]
 fn test_encapsulation() {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let other_coordinate = Right::random(&mut rng);
     let target_coordinate = Right::random(&mut rng);
 
@@ -92,7 +90,7 @@ fn test_encapsulation() {
 /// are given to the MPK, and removed upon deprecation.
 #[test]
 fn test_update() {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
 
     let mut msk = setup(MIN_TRACING_LEVEL, &mut rng).unwrap();
     assert_eq!(msk.tsk.users.len(), 0);
@@ -153,7 +151,7 @@ fn test_update() {
 /// the old ones.
 #[test]
 fn test_rekey() {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let coordinate_1 = Right::random(&mut rng);
     let coordinate_2 = Right::random(&mut rng);
     let subspace_1 = BTreeSet::from_iter([coordinate_1.clone()]);
@@ -244,7 +242,7 @@ fn test_rekey() {
 /// This test asserts that forged USK cannot be refreshed.
 #[test]
 fn test_integrity_check() {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let coordinate_1 = Right::random(&mut rng);
     let coordinate_2 = Right::random(&mut rng);
     let subspace_1 = BTreeSet::from_iter([coordinate_1.clone()]);
@@ -296,7 +294,7 @@ fn test_integrity_check() {
 fn test_reencrypt_with_msk() {
     let ap = AccessPolicy::parse("DPT::FIN && SEC::TOP").unwrap();
 
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
 
     let (mut msk, _) = cc_keygen(&mut rng, false).unwrap();
     let mpk = Covercrypt::update_msk(&mut msk).unwrap();
@@ -322,7 +320,7 @@ fn test_reencrypt_with_msk() {
 fn test_covercrypt_kem() {
     // Classic encapsulations.
     let ap = AccessPolicy::parse("DPT::FIN && SEC::LOW").unwrap();
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (mut msk, _mpk) = cc_keygen(&mut rng, false).unwrap();
     let mpk = Covercrypt::update_msk(&mut msk).unwrap();
     let usk =
@@ -358,7 +356,7 @@ fn test_covercrypt_kem() {
 #[test]
 fn test_covercrypt_pke() {
     let ap = AccessPolicy::parse("DPT::FIN && SEC::TOP").unwrap();
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
     let ptx = "testing encryption/decryption".as_bytes();

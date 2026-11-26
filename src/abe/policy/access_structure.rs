@@ -1,8 +1,14 @@
 use crate::{
     Error,
     abe::policy::{
+<<<<<<< HEAD
         AccessPolicy, Attribute, BROADCAST, Dimension, EncryptionStatus,
         QualifiedAttribute, Right, Version, access_policy::Name,
+=======
+        AccessPolicy, Attribute, Dimension, EncryptionStatus,
+        QualifiedAttribute, Right,
+        access_policy::{Name, NameRef},
+>>>>>>> 134dc7a (implement `Display` for `AccessStructure`)
         attribute::HybridizationStatus,
     },
     data_struct::Dict,
@@ -10,19 +16,57 @@ use crate::{
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    fmt::Display,
 };
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct AccessStructure {
-    version: Version,
     dimensions: BTreeMap<Name, Dimension>,
+}
+
+impl Display for AccessStructure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = self
+            .dimensions
+            .iter()
+            .map(|(name, dimension)| {
+                dimension
+                    .get_attributes_name()
+                    .map(|name| {
+                        dimension.get_attribute(name).map(|attr| {
+                            format!(
+                                "\t\t{}: ({:?}, {:?})",
+                                name,
+                                attr.security_mode,
+                                attr.encryption_status
+                            )
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| std::fmt::Error)
+                    .map(|v| {
+                        format!(
+                            "\t{}: {} {{\n{}\n\t}}",
+                            name,
+                            if dimension.is_hierarchical() {
+                                "Hierarchy"
+                            } else {
+                                "Anarchy"
+                            },
+                            v.join(",\n")
+                        )
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",\n");
+        write!(f, "{{\n{}\n}}", s)
+    }
 }
 
 impl AccessStructure {
     /// Return a new empty access structure.
     pub fn new() -> Self {
         Self {
-            version: Version::V1,
             dimensions: BTreeMap::new(),
         }
     }
@@ -140,8 +184,8 @@ impl AccessStructure {
     /// Requires USK refresh
     /// ====================
     ///
-    /// Only refreshed keys loose the ability to decrypt for an access policy belonging to the
-    /// semantic space of this attribute.
+    /// Only refreshed keys loose the ability to decrypt for an access policy
+    /// belonging to the semantic space of this attribute.
     pub fn del_attribute(
         &mut self,
         attr: &QualifiedAttribute,
@@ -362,15 +406,6 @@ pub fn omega_size(access_structure: &AccessStructure) -> Result<usize, Error> {
     access_structure.omega().map(|o| o.len())
 }
 
-impl Default for AccessStructure {
-    fn default() -> Self {
-        Self {
-            version: Version::V1,
-            dimensions: BTreeMap::new(),
-        }
-    }
-}
-
 mod serialization {
 
     use super::*;
@@ -382,16 +417,15 @@ mod serialization {
         type Error = Error;
 
         fn length(&self) -> usize {
-            self.version.length() + self.dimensions.length()
+            self.dimensions.length()
         }
 
         fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-            Ok(self.version.write(ser)? + self.dimensions.write(ser)?)
+            Ok(self.dimensions.write(ser)?)
         }
 
         fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
             Ok(Self {
-                version: de.read()?,
                 dimensions: de.read()?,
             })
         }
@@ -406,9 +440,10 @@ mod serialization {
         gen_structure(&mut structure, false).unwrap();
         test_serialization(&structure).unwrap();
 
-        let bytes_1 = structure.serialize().unwrap().to_vec();
-        let structure_2 = AccessStructure::deserialize(&bytes_1).unwrap();
-        let bytes_2 = structure_2.serialize().unwrap().to_vec();
+        let bytes_1 = Serializable::serialize(&structure).unwrap().to_vec();
+        let structure_2 =
+            <AccessStructure as Serializable>::deserialize(&bytes_1).unwrap();
+        let bytes_2 = Serializable::serialize(&structure_2).unwrap().to_vec();
         assert_eq!(bytes_1, bytes_2);
     }
 }
@@ -417,6 +452,29 @@ mod serialization {
 mod tests {
     use super::*;
     use crate::abe::gen_structure;
+
+    #[test]
+    fn test_display() {
+        let mut structure = AccessStructure::new();
+        gen_structure(&mut structure, false).unwrap();
+        assert_eq!(
+            "{
+	DPT: Anarchy {
+		DEV: (Classic, EncryptDecrypt),
+		FIN: (Classic, EncryptDecrypt),
+		HR: (Classic, EncryptDecrypt),
+		MKG: (Classic, EncryptDecrypt),
+		RD: (Classic, EncryptDecrypt)
+	},
+	SEC: Hierarchy {
+		LOW: (Classic, EncryptDecrypt),
+		MED: (PostQuantum, EncryptDecrypt),
+		TOP: (Hybridized, EncryptDecrypt)
+	}
+}",
+            structure.to_string()
+        );
+    }
 
     #[test]
     fn test_combine() {

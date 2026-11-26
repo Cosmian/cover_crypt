@@ -1,10 +1,7 @@
 use std::{fs::File, io::Read};
 
 use cosmian_cover_crypt::{XEnc, traits::PkeAc};
-use cosmian_crypto_core::{
-    Aes256Gcm, CsRng, bytes_ser_de::Deserializer,
-    reexport::rand_core::SeedableRng,
-};
+use cosmian_crypto_core::{Aes256Gcm, CsRng, bytes_ser_de::Deserializer};
 use cosmian_openssl_provider::hash::Sha256;
 
 fn main() {
@@ -12,7 +9,7 @@ fn main() {
     use cosmian_cover_crypt::api::Covercrypt;
     use cosmian_crypto_core::bytes_ser_de::Serializable;
 
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
 
     let usk = UserSecretKey::deserialize(&{
         let mut bytes = Vec::new();
@@ -38,7 +35,7 @@ fn main() {
         <Covercrypt as PkeAc<
             { Aes256Gcm::KEY_LENGTH },
             { Aes256Gcm::NONCE_LENGTH },
-            { Aes256Gcm::MAC_LENGTH },
+            { Aes256Gcm::TAG_LENGTH },
             Sha256,
             Aes256Gcm,
         >>::decrypt(&mut rng, &usk, &ctx)

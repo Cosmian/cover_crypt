@@ -1,9 +1,3 @@
-use cosmian_crypto_core::{
-    Aes256Gcm, CryptoCoreError, Dem, FixedSizeCBytes, Instantiable, Nonce,
-    RandomFixedSizeCBytes, Secret, SymmetricKey, kdf256,
-    reexport::rand_core::CryptoRngCore,
-};
-
 use crate::{
     Error,
     abe::{
@@ -12,30 +6,29 @@ use crate::{
         traits::KemAc,
     },
 };
+use cosmian_crypto_core::{
+    Aes256Gcm, Nonce, Sampling, Secret, SymmetricKey, kdf256,
+    reexport::rand_core::CryptoRng, traits::AEAD,
+};
+use zeroize::Zeroizing;
 
 /// Encrypted header holding a `Covercrypt` encapsulation of a 256-byte secret, and metadata
 /// encrypted under the scheme AES256Gcm using a key derived from the encapsulated secret.
 #[derive(Debug, PartialEq)]
 pub struct EncryptedHeader {
-    pub encapsulation: XEnc,
-    pub encrypted_metadata: Option<Vec<u8>>,
+    encapsulation: XEnc,
+    encrypted_metadata: Option<Vec<u8>>,
 }
 
 impl EncryptedHeader {
     /// Generates a new encrypted header for a random secret and the given metadata.
     /// Returns the encrypted header along with the secret.
-    ///
-    /// - `cc`                  : `Covercrypt` object
-    /// - `mpk`                 : `Covercrypt` public key
-    /// - `ap`                  : access policy used for the encapsulation
-    /// - `header_metadata`     : additional data symmetrically encrypted in the header
-    /// - `authentication_data` : authentication data used in the DEM encryption
     pub fn generate(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         mpk: &MasterPublicKey,
         ap: &AccessPolicy,
         metadata: Option<&[u8]>,
-        authentication_data: Option<&[u8]>,
+        authentication_data: &[u8],
     ) -> Result<(Secret<SHARED_SECRET_LENGTH>, Self), Error> {
         let (seed, encapsulation) = Covercrypt::encaps(rng, mpk, ap)?;
 
@@ -43,13 +36,9 @@ impl EncryptedHeader {
             .map(|bytes| {
                 let mut key = SymmetricKey::default();
                 kdf256!(&mut *key, &*seed, &[0]);
-                let nonce = Nonce::new(rng);
-                let ctx = Aes256Gcm::new(&key).encrypt(
-                    &nonce,
-                    bytes,
-                    authentication_data,
-                )?;
-                Ok::<_, Error>([nonce.as_bytes(), &ctx].concat())
+                let nonce = Nonce::random(rng);
+                Aes256Gcm::encrypt(&key, bytes, &nonce, authentication_data)
+                    .map_err(Error::CryptoCoreError)
             })
             .transpose()?;
 
@@ -68,9 +57,9 @@ impl EncryptedHeader {
     /// Decrypts the header with the given user secret key.
     pub fn decrypt(
         &self,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         usk: &UserSecretKey,
-        authentication_data: Option<&[u8]>,
+        authentication_data: &[u8],
     ) -> Result<Option<CleartextHeader>, Error> {
         Covercrypt::decaps(rng, usk, &self.encapsulation)?
             .map(|seed| {
@@ -78,22 +67,9 @@ impl EncryptedHeader {
                     .encrypted_metadata
                     .as_ref()
                     .map(|ctx| {
-                        if ctx.len() < Aes256Gcm::NONCE_LENGTH {
-                            Err(CryptoCoreError::CiphertextTooSmallError {
-                                ciphertext_len: ctx.len(),
-                                min: Aes256Gcm::NONCE_LENGTH as u64,
-                            })
-                        } else {
-                            let mut key = SymmetricKey::default();
-                            kdf256!(&mut *key, &*seed, &[0]);
-                            Aes256Gcm::new(&key).decrypt(
-                                &Nonce::try_from_slice(
-                                    &ctx[..Aes256Gcm::NONCE_LENGTH],
-                                )?,
-                                &ctx[Aes256Gcm::NONCE_LENGTH..],
-                                authentication_data,
-                            )
-                        }
+                        let mut key = SymmetricKey::default();
+                        kdf256!(&mut *key, &*seed, &[0]);
+                        Aes256Gcm::decrypt(&key, ctx, authentication_data)
                     })
                     .transpose()?;
 
@@ -109,49 +85,42 @@ impl EncryptedHeader {
 /// Structure containing all data encrypted in an `EncryptedHeader`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CleartextHeader {
-    pub secret: Secret<SHARED_SECRET_LENGTH>,
-    pub metadata: Option<Vec<u8>>,
+    secret: Secret<SHARED_SECRET_LENGTH>,
+    metadata: Option<Zeroizing<Vec<u8>>>,
+}
+
+impl CleartextHeader {
+    pub fn secret(&self) -> &Secret<SHARED_SECRET_LENGTH> {
+        &self.secret
+    }
+
+    pub fn metadata(&self) -> Option<&[u8]> {
+        self.metadata.as_ref().map(|bytes| bytes.as_slice())
+    }
 }
 
 mod serialization {
-
     use super::*;
     use cosmian_crypto_core::bytes_ser_de::{
-        Deserializer, Serializable, Serializer, to_leb128_len,
+        Deserializer, Serializable, Serializer,
     };
 
     impl Serializable for EncryptedHeader {
         type Error = Error;
 
         fn length(&self) -> usize {
-            self.encapsulation.length()
-                + if let Some(metadata) = &self.encrypted_metadata {
-                    to_leb128_len(metadata.len()) + metadata.len()
-                } else {
-                    1
-                }
+            self.encapsulation.length() + self.encrypted_metadata.length()
         }
 
         fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-            let mut n = self.encapsulation.write(ser)?;
-            match &self.encrypted_metadata {
-                Some(bytes) => n += ser.write_vec(bytes)?,
-                None => n += ser.write_vec(&[])?,
-            }
-            Ok(n)
+            Ok(self.encapsulation.write(ser)?
+                + self.encrypted_metadata.write(ser)?)
         }
 
         fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-            let encapsulation = de.read::<XEnc>()?;
-            let ciphertext = de.read_vec()?;
-            let encrypted_metadata = if ciphertext.is_empty() {
-                None
-            } else {
-                Some(ciphertext)
-            };
             Ok(Self {
-                encapsulation,
-                encrypted_metadata,
+                encapsulation: de.read()?,
+                encrypted_metadata: de.read()?,
             })
         }
     }
@@ -160,43 +129,17 @@ mod serialization {
         type Error = Error;
 
         fn length(&self) -> usize {
-            SHARED_SECRET_LENGTH
-                + to_leb128_len(
-                    self.metadata
-                        .as_ref()
-                        .map(std::vec::Vec::len)
-                        .unwrap_or_default(),
-                )
-                + self
-                    .metadata
-                    .as_ref()
-                    .map(std::vec::Vec::len)
-                    .unwrap_or_default()
+            self.secret.length() + self.metadata.length()
         }
 
         fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-            let mut n =
-                ser.write_array(&self.secret[..SHARED_SECRET_LENGTH])?;
-            match &self.metadata {
-                Some(bytes) => n += ser.write_vec(bytes)?,
-                None => n += ser.write_vec(&[])?,
-            }
-            Ok(n)
+            Ok(self.secret.write(ser)? + self.metadata.write(ser)?)
         }
 
         fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-            let seed = Secret::from_unprotected_bytes(
-                &mut de.read_array::<SHARED_SECRET_LENGTH>()?,
-            );
-            let metadata = de.read_vec()?;
-            let metadata = if metadata.is_empty() {
-                None
-            } else {
-                Some(metadata)
-            };
             Ok(Self {
-                secret: seed,
-                metadata,
+                secret: de.read()?,
+                metadata: de.read()?,
             })
         }
     }
@@ -204,12 +147,9 @@ mod serialization {
     #[test]
     fn test_ser() {
         use crate::test_utils::cc_keygen;
-        use cosmian_crypto_core::{
-            CsRng, bytes_ser_de::test_serialization,
-            reexport::rand_core::SeedableRng,
-        };
+        use cosmian_crypto_core::{CsRng, bytes_ser_de::test_serialization};
 
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
         let usk = Covercrypt::generate_user_secret_key(
@@ -224,7 +164,7 @@ mod serialization {
         //
 
         let test_encrypted_header = |ap, metadata, authentication_data| {
-            let mut rng = CsRng::from_entropy();
+            let mut rng = CsRng::from_entropy().unwrap();
             let (secret, encrypted_header) = EncryptedHeader::generate(
                 &mut rng,
                 &mpk,
@@ -247,7 +187,7 @@ mod serialization {
             );
             assert_eq!(
                 metadata,
-                decrypted_header.metadata.as_deref(),
+                decrypted_header.metadata(),
                 "failed metadata equality test"
             );
         };
@@ -255,22 +195,22 @@ mod serialization {
         test_encrypted_header(
             AccessPolicy::parse("DPT::MKG").unwrap(),
             None,
-            None,
+            b"",
         );
         test_encrypted_header(
             AccessPolicy::parse("DPT::MKG").unwrap(),
             Some("metadata".as_bytes()),
-            None,
+            b"",
         );
         test_encrypted_header(
             AccessPolicy::parse("DPT::MKG").unwrap(),
             Some("metadata".as_bytes()),
-            Some("authentication data".as_bytes()),
+            b"authentication data",
         );
         test_encrypted_header(
             AccessPolicy::parse("DPT::MKG").unwrap(),
             None,
-            Some("authentication data".as_bytes()),
+            b"authentication data",
         );
     }
 }

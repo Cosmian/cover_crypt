@@ -11,7 +11,7 @@ use crate::{
 use cosmian_crypto_core::{
     Secret, SymmetricKey,
     bytes_ser_de::Serializer,
-    reexport::{rand_core::CryptoRngCore, zeroize::ZeroizeOnDrop},
+    reexport::{rand_core::CryptoRng, zeroize::ZeroizeOnDrop},
     traits::{KDF_InPlace, KEM, NIKE, Sampling, Seedable, SeedableKEM, Zero},
 };
 use cosmian_libcrux_provider::hash::{Sha3_256, Sha3_512};
@@ -237,7 +237,7 @@ struct TracingSecretKey {
 impl TracingSecretKey {
     fn new_with_level(
         level: usize,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<Self, Error> {
         let s = <ElGamal as NIKE>::SecretKey::random(rng);
         let tracers = (0..=level)
@@ -256,7 +256,7 @@ impl TracingSecretKey {
     /// Generates a new tracer. Returns the associated trap.
     fn _increase_tracing(
         &mut self,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(), Error> {
         self.tracers.push_back(<ElGamal as NIKE>::keygen(rng)?);
         Ok(())
@@ -284,7 +284,7 @@ impl TracingSecretKey {
     /// Set the level of the tracing secret key to the target level.
     pub fn _set_tracing_level(
         &mut self,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         target_level: usize,
     ) -> Result<(), Error> {
         if target_level < self.tracing_level() {
@@ -335,7 +335,7 @@ impl TracingSecretKey {
     /// Generates a new ID and adds it to the list of known user IDs.
     fn generate_user_id(
         &mut self,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<UserId, Error> {
         if let Some((last_tracer, _)) = self.tracers.back() {
             // Generate all but the last marker at random.
@@ -386,7 +386,7 @@ impl TracingSecretKey {
     /// Returns an error if the ID is unknown.
     fn refresh_id(
         &mut self,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         id: UserId,
     ) -> Result<UserId, Error> {
         if !self.is_known(&id) {

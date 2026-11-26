@@ -1,4 +1,4 @@
-use cosmian_crypto_core::reexport::rand_core::CryptoRngCore;
+use cosmian_crypto_core::reexport::rand_core::CryptoRng;
 
 use crate::{
     Error,
@@ -8,7 +8,7 @@ use crate::{
 
 /// Creates the test access structure.
 pub fn cc_keygen(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     complete: bool,
 ) -> Result<(MasterSecretKey, MasterPublicKey), Error> {
     let (mut msk, _) = Covercrypt::setup(rng)?;
@@ -80,11 +80,11 @@ mod tests {
         AccessPolicy, Covercrypt, HybridizationStatus, QualifiedAttribute,
         encrypted_header::EncryptedHeader, traits::KemAc,
     };
-    use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+    use cosmian_crypto_core::CsRng;
 
     #[test]
     fn test_add_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, _mpk) = cc_keygen(&mut rng, false)?;
 
         let mut low_secret_usk = Covercrypt::generate_user_secret_key(
@@ -105,13 +105,13 @@ mod tests {
             &mpk,
             &AccessPolicy::parse("SEC::LOW && DPT::Sales")?,
             None,
-            None,
+            b"",
         )?;
 
         // User cannot decrypt new message without refreshing its key
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &low_secret_usk, None)
+                .decrypt(&mut rng, &low_secret_usk, b"")
                 .unwrap()
                 .is_none()
         );
@@ -125,7 +125,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &low_secret_usk, None)
+                .decrypt(&mut rng, &low_secret_usk, b"")
                 .unwrap()
                 .is_none()
         );
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn test_delete_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
 
         // New user secret key
@@ -151,7 +151,7 @@ mod tests {
             &mpk,
             &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
             None,
-            None,
+            b"",
         )?;
 
         // remove the FIN department
@@ -166,7 +166,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -186,7 +186,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_none()
         );
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn test_deactivate_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
 
         // New user secret key
@@ -212,7 +212,7 @@ mod tests {
             &mpk,
             &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
             None,
-            None,
+            b"",
         )?;
 
         // remove the FIN department
@@ -227,7 +227,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -239,7 +239,7 @@ mod tests {
                 &mpk,
                 &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
                 None,
-                None
+                b""
             )
             .is_err()
         );
@@ -254,7 +254,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -269,7 +269,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn test_rename_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy()?;
         let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
 
         // New user secret key
@@ -295,7 +295,7 @@ mod tests {
             &mpk,
             &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
             None,
-            None,
+            b"",
         )?;
 
         // remove the FIN department
@@ -309,7 +309,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -324,7 +324,7 @@ mod tests {
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn encrypt_decrypt_sym_key() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
 
         let (sym_key, encrypted_key) = Covercrypt::encaps(
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn test_single_attribute_in_access_policy() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, _mpk) = cc_keygen(&mut rng, false)?;
 
         //
@@ -421,7 +421,7 @@ mod tests {
     fn test_rotate_then_encrypt() -> Result<(), Error> {
         let top_secret_ap = &AccessPolicy::parse("SEC::TOP")?;
 
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
 
         //
@@ -439,11 +439,11 @@ mod tests {
             &mpk,
             &top_secret_ap.clone(),
             None,
-            None,
+            b"",
         )?;
 
         let _plaintext_header =
-            encrypted_header.decrypt(&mut rng, &top_secret_fin_usk, None)?;
+            encrypted_header.decrypt(&mut rng, &top_secret_fin_usk, b"")?;
 
         assert!(_plaintext_header.is_some());
 
@@ -460,13 +460,13 @@ mod tests {
             &mpk,
             &top_secret_ap.clone(),
             None,
-            None,
+            b"",
         )?;
 
         // Decryption fails without refreshing the user key
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_none()
         );
@@ -481,7 +481,7 @@ mod tests {
         // The refreshed key can decrypt the header
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -491,7 +491,7 @@ mod tests {
 
     #[test]
     fn test_broadcast() {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let ap = AccessPolicy::parse("*").unwrap();
         let (mut msk, mpk) = Covercrypt::setup(&mut rng).unwrap();
         let usk = Covercrypt::generate_user_secret_key(&mut rng, &mut msk, &ap)

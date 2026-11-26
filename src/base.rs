@@ -6,7 +6,7 @@ use crate::{
 use cosmian_crypto_core::{
     bytes_ser_de::Serializable,
     kdf::Hasher,
-    reexport::{rand_core::CryptoRngCore, tiny_keccak::Sha3, zeroize::ZeroizeOnDrop},
+    reexport::{rand_core::CryptoRng, tiny_keccak::Sha3, zeroize::ZeroizeOnDrop},
     traits::{kem_to_pke::GenericPKE, KEM},
     Secret, SymmetricKey,
 };
@@ -171,7 +171,7 @@ pub enum Configuration {
 }
 
 impl Configuration {
-    pub fn keygen(&self, rng: &mut impl CryptoRngCore) -> Result<(DKey, EKey), Error> {
+    pub fn keygen(&self, rng: &mut impl CryptoRng) -> Result<(DKey, EKey), Error> {
         match self {
             Self::AbeScheme => {
                 let cc = Covercrypt::default();
@@ -226,7 +226,7 @@ impl KEM<32> for ConfigurableKEM {
     type Error = Error;
 
     fn keygen(
-        _rng: &mut impl CryptoRngCore,
+        _rng: &mut impl CryptoRng,
     ) -> Result<(Self::DecapsulationKey, Self::EncapsulationKey), Self::Error> {
         Err(Error::Kem(
             "key generation is not implemented for ConfigurableKEM, use the KEMConfiguration instead"
@@ -236,7 +236,7 @@ impl KEM<32> for ConfigurableKEM {
 
     fn enc(
         ek: &Self::EncapsulationKey,
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(SymmetricKey<32>, Self::Encapsulation), Self::Error> {
         match ek {
             EKey::AbeScheme(_, _, None) => Err(Error::Kem(

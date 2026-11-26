@@ -2,12 +2,9 @@ use crate::Error;
 use cosmian_crypto_core::bytes_ser_de::{
     Deserializer, Serializable, Serializer,
 };
-use serde::{Deserialize, Serialize};
 use std::{convert::TryFrom, fmt::Debug, ops::BitOr};
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HybridizationStatus {
     Classic,
     PostQuantum,
@@ -46,9 +43,7 @@ impl Serializable for HybridizationStatus {
 
 /// Whether to provide an encryption key in the master public key for this
 /// attribute.
-#[derive(
-    Copy, Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq,
-)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum EncryptionStatus {
     #[default]
     EncryptDecrypt,
@@ -101,9 +96,7 @@ impl Serializable for EncryptionStatus {
     }
 }
 
-#[derive(
-    Hash, PartialEq, Eq, Clone, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Hash, PartialEq, Eq, Clone, PartialOrd, Ord)]
 pub enum Version {
     Tag(String),
     Num(usize),
@@ -111,10 +104,7 @@ pub enum Version {
 
 /// A qualified attribute is composed of a dimension and attribute names and an
 /// optional version number or tag.
-#[derive(
-    Hash, PartialEq, Eq, Clone, PartialOrd, Ord, Serialize, Deserialize,
-)]
-#[serde(try_from = "&str", into = "String")]
+#[derive(Hash, PartialEq, Eq, Clone, PartialOrd, Ord)]
 pub struct QualifiedAttribute {
     pub dimension: String,
     pub attribute: String,

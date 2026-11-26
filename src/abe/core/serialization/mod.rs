@@ -305,7 +305,6 @@ mod tests {
     use cosmian_crypto_core::{
         CsRng,
         bytes_ser_de::{Serializable, test_serialization},
-        reexport::rand_core::SeedableRng,
     };
 
     use crate::{
@@ -327,7 +326,7 @@ mod tests {
     #[test]
     fn test_serializations() {
         {
-            let mut rng = CsRng::from_entropy();
+            let mut rng = CsRng::from_entropy().unwrap();
             let coordinate_1 = Right::random(&mut rng);
             let coordinate_2 = Right::random(&mut rng);
             let coordinate_3 = Right::random(&mut rng);
@@ -359,7 +358,8 @@ mod tests {
             let user_set =
                 BTreeSet::from([coordinate_1.clone(), coordinate_3.clone()]);
             let target_set = BTreeSet::from([coordinate_1, coordinate_3]);
-            let mut rng = CsRng::from_entropy();
+
+            let mut rng = CsRng::from_entropy().unwrap();
 
             let mut msk = setup(MIN_TRACING_LEVEL + 2, &mut rng).unwrap();
             update_msk(&mut msk, universe.clone()).unwrap();
@@ -377,7 +377,7 @@ mod tests {
         }
 
         {
-            let mut rng = CsRng::from_entropy();
+            let mut rng = CsRng::from_entropy().unwrap();
             let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
             let usk = Covercrypt::generate_user_secret_key(
