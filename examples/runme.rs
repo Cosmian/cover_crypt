@@ -16,18 +16,14 @@ fn main() {
         AccessPolicy::parse("Security Level::Top Secret && Department::FIN")
             .unwrap();
 
-    let mut usk = Covercrypt::generate_user_secret_key(
-        &mut rng,
-        &mut msk,
-        &access_policy,
-    )
-    .unwrap();
+    let mut usk =
+        Covercrypt::gen_usk(&mut rng, &mut msk, access_policy.clone()).unwrap();
 
     // Encrypt
     let (_, encrypted_header) = EncryptedHeader::generate(
         &mut rng,
         &pk,
-        &access_policy.clone(),
+        access_policy.clone(),
         None,
         b"",
     )
@@ -43,13 +39,19 @@ fn main() {
 
     //
     // Rekey the user access policy.
-    let pk = Covercrypt::rekey(&mut msk, &access_policy).unwrap();
+    Covercrypt::rekey(&mut msk, access_policy.clone()).unwrap();
+    let pk =
+        Covercrypt::gen_pk(&msk, AccessPolicy::parse("*").unwrap()).unwrap();
 
-    let enc_policy = AccessPolicy::parse("Security Level::Top Secret").unwrap();
     // Encrypt with rotated attribute
-    let (_, new_encrypted_header) =
-        EncryptedHeader::generate(&mut rng, &pk, &enc_policy, None, b"")
-            .unwrap();
+    let (_, new_encrypted_header) = EncryptedHeader::generate(
+        &mut rng,
+        &pk,
+        AccessPolicy::parse("Security Level::Top Secret").unwrap(),
+        None,
+        b"",
+    )
+    .unwrap();
 
     // user cannot decrypt the newly encrypted header
     assert!(

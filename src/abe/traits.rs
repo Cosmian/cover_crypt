@@ -19,7 +19,7 @@ pub trait KemAc<const LENGTH: usize> {
     fn encaps(
         rng: &mut impl CryptoRng,
         ek: &Self::EncapsulationKey,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<(Secret<LENGTH>, Self::Encapsulation), Self::Error>;
 
     /// Attempts opening the given encapsulation with the given key.
@@ -55,7 +55,7 @@ pub trait PkeAc<
     fn encrypt(
         rng: &mut impl CryptoRng,
         ek: &Self::EncryptionKey,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
         ptx: &[u8],
     ) -> Result<Self::Ciphertext, Self::Error>;
 

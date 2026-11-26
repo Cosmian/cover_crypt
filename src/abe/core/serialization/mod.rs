@@ -68,19 +68,22 @@ impl Serializable for PublicKey {
     type Error = Error;
 
     fn length(&self) -> usize {
-        self.tpk.length()
+        self.rev.length()
+            + self.tpk.length()
             + self.encryption_keys.length()
             + self.access_structure.length()
     }
 
     fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-        Ok(self.tpk.write(ser)?
+        Ok(self.rev.write(ser)?
+            + self.tpk.write(ser)?
             + self.encryption_keys.write(ser)?
             + self.access_structure.write(ser)?)
     }
 
     fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
         Ok(Self {
+            rev: de.read()?,
             tpk: de.read()?,
             encryption_keys: de.read()?,
             access_structure: de.read()?,
@@ -202,14 +205,16 @@ impl Serializable for UserSecretKey {
     type Error = Error;
 
     fn length(&self) -> usize {
-        self.id.length()
+        self.rev.length()
+            + self.id.length()
             + self.ps.length()
             + self.secrets.length()
             + self.signature.length()
     }
 
     fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-        Ok(self.id.write(ser)?
+        Ok(self.rev.write(ser)?
+            + self.id.write(ser)?
             + self.ps.write(ser)?
             + self.secrets.write(ser)?
             + self.signature.write(ser)?)
@@ -217,6 +222,7 @@ impl Serializable for UserSecretKey {
 
     fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
         Ok(Self {
+            rev: de.read()?,
             id: de.read()?,
             ps: de.read()?,
             secrets: de.read()?,
@@ -363,7 +369,7 @@ mod tests {
 
             let mut msk = setup(MIN_TRACING_LEVEL + 2, &mut rng).unwrap();
             update_msk(&mut msk, universe.clone()).unwrap();
-            let pk = msk.gen_pk(None).unwrap();
+            let pk = msk.gen_pk(&universe.keys().cloned().collect()).unwrap();
             let usk = usk_keygen(&mut rng, &mut msk, user_set).unwrap();
             let (_, enc) = encaps(&mut rng, &pk, &target_set).unwrap();
 
@@ -380,17 +386,17 @@ mod tests {
             let mut rng = CsRng::from_entropy().unwrap();
             let (mut msk, pk) = cc_keygen(&mut rng, false).unwrap();
 
-            let usk = Covercrypt::generate_user_secret_key(
+            let usk = Covercrypt::gen_usk(
                 &mut rng,
                 &mut msk,
-                &AccessPolicy::parse("SEC::TOP").unwrap(),
+                AccessPolicy::parse("SEC::TOP").unwrap(),
             )
             .unwrap();
 
             let (_, enc) = Covercrypt::encaps(
                 &mut rng,
                 &pk,
-                &AccessPolicy::parse("DPT::MKG").unwrap(),
+                AccessPolicy::parse("DPT::MKG").unwrap(),
             )
             .unwrap();
 

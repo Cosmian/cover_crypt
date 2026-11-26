@@ -586,9 +586,17 @@ impl ConfigurableKEM {
                             .to_owned(),
                     )
                 })?;
-                let (mut msk, _) = Covercrypt::setup(rng)?;
-                msk.access_structure = access_structure;
-                let pk = Covercrypt::update_msk(&mut msk)?;
+                let mut msk = Covercrypt::setup(rng)?;
+
+                Covercrypt::edit_msk(&mut msk, {
+                    |structure| {
+                        *structure = access_structure;
+                        Ok(())
+                    }
+                })?;
+
+                let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
+
                 Ok((
                     ConfigurableKemDk(tag, msk.serialize()?),
                     ConfigurableKemEk(tag, pk.serialize()?),
@@ -600,7 +608,7 @@ impl ConfigurableKEM {
     pub fn enc(
         rng: &mut impl CryptoRng,
         ek: &ConfigurableKemEk,
-        access_policy: Option<&AccessPolicy>,
+        access_policy: Option<AccessPolicy>,
     ) -> Result<(Zeroizing<Vec<u8>>, ConfigurableKemEnc), Error> {
         match ek.get_tag() {
             KemTag::PreQuantum(PreQuantumKemTag::P256) => {
@@ -837,16 +845,12 @@ mod tests {
         .unwrap();
         let tag = msk.get_tag();
         let mut msk = MasterSecretKey::deserialize(msk.get_bytes()).unwrap();
-        let usk = Covercrypt::generate_user_secret_key(
-            &mut rng,
-            &mut msk,
-            &usk_access_policy,
-        )
-        .unwrap();
+        let usk =
+            Covercrypt::gen_usk(&mut rng, &mut msk, usk_access_policy).unwrap();
         let usk =
             ConfigurableKemDk::new(tag, usk.serialize().unwrap()).unwrap();
         let (key, enc) =
-            ConfigurableKEM::enc(&mut rng, &pk, Some(&enc_access_policy))
+            ConfigurableKEM::enc(&mut rng, &pk, Some(enc_access_policy))
                 .unwrap();
         let key_ = ConfigurableKEM::dec(&mut rng, &usk, &enc).unwrap();
         assert_eq!(key, key_);

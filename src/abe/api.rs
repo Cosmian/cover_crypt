@@ -1,5 +1,5 @@
 use crate::{
-    Error,
+    AccessStructure, Error,
     abe::{
         core::{
             MIN_TRACING_LEVEL, MasterSecretKey, PublicKey,
@@ -23,96 +23,71 @@ use cosmian_crypto_core::{
 pub struct Covercrypt;
 
 impl Covercrypt {
-    /// Sets up the Covercrypt scheme.
-    ///
-    /// Generates a MSK and a PK only holing broadcasting keys, and with a
-    /// tracing level of [`MIN_TRACING_LEVEL`](core::MIN_TRACING_LEVEL).
-    pub fn setup(
-        rng: &mut impl CryptoRng,
-    ) -> Result<(MasterSecretKey, PublicKey), Error> {
+    /// Generates a fresh MSK only holding the broadcast right.
+    pub fn setup(rng: &mut impl CryptoRng) -> Result<MasterSecretKey, Error> {
         let mut msk = setup(MIN_TRACING_LEVEL, rng)?;
         let rights = msk.access_structure.omega()?;
         update_msk(&mut msk, rights)?;
-        let pk = msk.gen_pk(None)?;
-        Ok((msk, pk))
+        Ok(msk)
     }
 
-    /// Updates the MSK according to its access structure. Returns the new
-    /// version of the PK.
-    ///
-    /// Sets the MSK rights to the one defined by the access structure:
-    ///
-    /// - removes rights from the MSK that don't belong to the access structure
-    ///   along with their associated secrets;
-    ///
-    /// - adds the rights that don't belong yet to the MSK, generating new
-    ///   secrets.
-    ///
-    /// The new PK holds the latest encryption key of each right of the access
-    /// structure.
-    // TODO: this function should be internalized and replaced by specialized
-    // functions.
-    pub fn update_msk(msk: &mut MasterSecretKey) -> Result<PublicKey, Error> {
-        update_msk(msk, msk.access_structure.omega()?)?;
-        msk.gen_pk(None)
+    /// Edits the access structure hold by the given MSK.
+    pub fn edit_msk(
+        msk: &mut MasterSecretKey,
+        edit: impl FnOnce(&mut AccessStructure) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        edit(&mut msk.access_structure)?;
+        update_msk(msk, msk.access_structure.omega()?)
     }
 
     /// Generates new secrets for each right a USK associated to the given
-    /// access policy would hold, updates the MSK and returns the new PK.
+    /// access policy would hold and updates the MSK accordingly.
     ///
-    /// User keys need to be refreshed.
-    // TODO document error cases.
+    /// All user secret and public keys need to be refreshed.
     pub fn rekey(
         msk: &mut MasterSecretKey,
-        ap: &AccessPolicy,
-    ) -> Result<PublicKey, Error> {
-        rekey(msk, msk.access_structure.ap_to_usk_rights(ap)?)?;
-        msk.gen_pk(None)
+        ap: AccessPolicy,
+    ) -> Result<(), Error> {
+        rekey(msk, msk.access_structure.ap_to_usk_rights(ap)?)
     }
 
-    /// Removes from the master secret key all but the latest secret of each
-    /// right a USK associated to the given access policy would hold. Returns
-    /// the new PK.
+    /// Removes from this MSK all but the latest secret of each right a USK
+    /// associated to the given access policy would hold.
     ///
-    /// This action is *irreversible*, and all user keys need to be refreshed.
-    // TODO document error cases.
-    pub fn prune_master_secret_key(
+    /// This action is *irreversible*, and all user secret keys need to be
+    /// refreshed in order to be pruned accordingly.
+    pub fn prune(
         msk: &mut MasterSecretKey,
-        ap: &AccessPolicy,
-    ) -> Result<PublicKey, Error> {
+        ap: AccessPolicy,
+    ) -> Result<(), Error> {
         prune(msk, &msk.access_structure.ap_to_usk_rights(ap)?);
-        msk.gen_pk(None)
+        Ok(())
     }
 
-    /// Generates the PK associated to this MSK.
+    /// Generates the PK associated the given access policy.
     ///
-    /// If an access policy was given, restrains the PK to the keys required to
-    /// generate encapsulations under this (or any stricter) access policy.
+    /// If none was given, generate the PK associated to the whole access
+    /// structure.
     pub fn gen_pk(
         msk: &MasterSecretKey,
-        ap: Option<&AccessPolicy>,
+        ap: AccessPolicy,
     ) -> Result<PublicKey, Error> {
-        msk.gen_pk(
-            ap.map(|ap| msk.access_structure.ap_to_enc_rights(ap))
-                .transpose()?
-                .as_ref(),
-        )
+        msk.gen_pk(&msk.access_structure.ap_to_usk_rights(ap)?)
     }
 
-    /// Generates a USK associated to the given access policy.
+    /// Generates a fresh USK associated to the given access policy.
     ///
     /// The new key is given the latest secret of each right in the
     /// complementary space of its access policy.
-    // TODO document error cases.
-    pub fn generate_user_secret_key(
+    pub fn gen_usk(
         rng: &mut impl CryptoRng,
         msk: &mut MasterSecretKey,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<UserSecretKey, Error> {
         usk_keygen(rng, msk, msk.access_structure.ap_to_usk_rights(ap)?)
     }
 
-    /// Refreshes the USK with respect to the given MSK.
+    /// Refreshes the given USK.
     ///
     /// The USK is given all missing secrets since the first secret hold by the
     /// USK, for each right in the complementary space of its access policy.
@@ -122,7 +97,6 @@ impl Covercrypt {
     /// right is kept instead.
     ///
     /// Updates the tracing level to match the one of the MSK if needed.
-    // TODO document error cases.
     pub fn refresh_usk(
         rng: &mut impl CryptoRng,
         msk: &mut MasterSecretKey,
@@ -154,10 +128,14 @@ impl KemAc<SHARED_SECRET_LENGTH> for Covercrypt {
     fn encaps(
         rng: &mut impl CryptoRng,
         ek: &Self::EncapsulationKey,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<(Secret<SHARED_SECRET_LENGTH>, Self::Encapsulation), Self::Error>
     {
-        primitives::encaps(rng, ek, &ek.access_structure.ap_to_enc_rights(ap)?)
+        primitives::encaps(
+            rng,
+            ek,
+            &ek.access_structure().ap_to_enc_rights(ap)?,
+        )
     }
 
     fn decaps(
@@ -185,7 +163,7 @@ impl<
     fn encrypt(
         rng: &mut impl CryptoRng,
         pk: &Self::EncryptionKey,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
         ptx: &[u8],
     ) -> Result<Self::Ciphertext, Self::Error> {
         let (seed, enc) = Self::encaps(rng, pk, ap)?;
@@ -218,7 +196,7 @@ impl<
 #[cfg(test)]
 mod tests {
     use crate::{
-        Covercrypt, QualifiedAttribute, assert_authorization,
+        AccessPolicy, Covercrypt, QualifiedAttribute, assert_authorization,
         assert_unauthorization, test_utils::cc_keygen,
     };
     use cosmian_crypto_core::CsRng;
@@ -250,8 +228,8 @@ mod tests {
         SEC::*"
         );
 
-        msk.access_structure
-            .add_attribute(
+        Covercrypt::edit_msk(&mut msk, |access_structure| {
+            access_structure.add_attribute(
                 QualifiedAttribute::new(
                     "SEC".to_string(),
                     "LOWEST".to_string(),
@@ -259,9 +237,11 @@ mod tests {
                 crate::HybridizationStatus::Classic,
                 None,
             )
-            .unwrap();
+        })
+        .unwrap();
 
-        let pk = Covercrypt::update_msk(&mut msk).unwrap();
+        let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*").unwrap())
+            .unwrap();
 
         assert_authorization!(msk, pk, "SEC::LOWEST", "SEC::LOW");
         assert_unauthorization!(msk, pk, "SEC::LOW", "SEC::LOWEST");
@@ -302,17 +282,17 @@ mod tests {
             let usk_1 = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse(
+            AccessPolicy::parse(
                 "SEC::LOW || (SEC::TOP && ((CTR::FR || CTR::EN) || DPT::FIN))",
             )
             .unwrap(),
         )
         .unwrap();
 
-            let usk_2 = Covercrypt::generate_user_secret_key(
+            let usk_2 = Covercrypt::gen_usk(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse(
+            AccessPolicy::parse(
                 "(SEC::LOW && DPT::FIN) || (SEC::MED && CTR::FR && DPT::DEV)",
             )
             .unwrap(),
@@ -322,7 +302,7 @@ mod tests {
             let enc_1 = Covercrypt::encaps(
             &mut rng,
             &pk,
-            &AccessPolicy::parse(
+            AccessPolicy::parse(
                 "SEC::TOP && (((CTR::FR || CTR::EN) && DPT::DEV) || DPT::FIN)",
             )
             .unwrap(),
@@ -332,30 +312,36 @@ mod tests {
             let enc_2 = Covercrypt::encaps(
                 &mut rng,
                 &pk,
-                &AccessPolicy::parse("*").unwrap(),
+                AccessPolicy::parse("*").unwrap(),
             )
             .unwrap();
 
+            println!("MSK");
             RegTest::new("./test-data/msk")
                 .unwrap()
                 .regtest_dbg(msk.serialize().unwrap().to_vec());
 
+            println!("PK");
             RegTest::new("./test-data/pk")
                 .unwrap()
                 .regtest_dbg(pk.serialize().unwrap().to_vec());
 
+            println!("USK-1");
             RegTest::new("./test-data/usk_1")
                 .unwrap()
                 .regtest_dbg(usk_1.serialize().unwrap().to_vec());
 
+            println!("USK-2");
             RegTest::new("./test-data/usk_2")
                 .unwrap()
                 .regtest_dbg(usk_2.serialize().unwrap().to_vec());
 
+            println!("ENC-1");
             RegTest::new("./test-data/enc_1")
                 .unwrap()
                 .regtest_dbg(enc_1.serialize().unwrap().to_vec());
 
+            println!("ENC-2");
             RegTest::new("./test-data/enc_2")
                 .unwrap()
                 .regtest_dbg(enc_2.serialize().unwrap().to_vec());

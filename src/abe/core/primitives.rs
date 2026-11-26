@@ -220,6 +220,7 @@ pub fn usk_keygen(
     let signature = sign(msk, &id, &coordinate_keys)?;
 
     Ok(UserSecretKey {
+        rev: msk.rev,
         id,
         ps: msk.tsk.tracers.iter().map(|(_, Pi)| Pi).cloned().collect(),
         secrets: coordinate_keys,

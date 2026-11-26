@@ -23,7 +23,7 @@ fn generate_new(
 ) {
     let ap = AccessPolicy::parse("DPT::FIN && SEC::TOP").unwrap();
 
-    let usk = Covercrypt::generate_user_secret_key(rng, msk, &ap).unwrap();
+    let usk = Covercrypt::gen_usk(rng, msk, ap.clone()).unwrap();
 
     let ctx = <Covercrypt as PkeAc<
         { Aes256Gcm::KEY_LENGTH },
@@ -31,7 +31,7 @@ fn generate_new(
         { Aes256Gcm::TAG_LENGTH },
         Sha256,
         Aes256Gcm,
-    >>::encrypt(rng, pk, &ap, b"gotcha")
+    >>::encrypt(rng, pk, ap, b"gotcha")
     .expect("cannot encrypt!");
 
     // Ensure decryption is OK
@@ -120,7 +120,7 @@ fn main() {
             { Aes256Gcm::TAG_LENGTH },
             Sha256,
             Aes256Gcm,
-        >>::encrypt(&mut rng, &pk, &ap, ptx)
+        >>::encrypt(&mut rng, &pk, ap.clone(), ptx)
         .expect("cannot encrypt!");
     }
 }

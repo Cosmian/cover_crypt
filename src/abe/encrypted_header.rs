@@ -26,7 +26,7 @@ impl EncryptedHeader {
     pub fn generate(
         rng: &mut impl CryptoRng,
         pk: &PublicKey,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
         metadata: Option<&[u8]>,
         authentication_data: &[u8],
     ) -> Result<(Secret<SHARED_SECRET_LENGTH>, Self), Error> {
@@ -152,10 +152,10 @@ mod serialization {
         let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, pk) = cc_keygen(&mut rng, false).unwrap();
 
-        let usk = Covercrypt::generate_user_secret_key(
+        let usk = Covercrypt::gen_usk(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("(DPT::MKG || DPT::FIN) && SEC::TOP").unwrap(),
+            AccessPolicy::parse("(DPT::MKG || DPT::FIN) && SEC::TOP").unwrap(),
         )
         .unwrap();
 
@@ -168,7 +168,7 @@ mod serialization {
             let (secret, encrypted_header) = EncryptedHeader::generate(
                 &mut rng,
                 &pk,
-                &ap,
+                ap,
                 metadata,
                 authentication_data,
             )

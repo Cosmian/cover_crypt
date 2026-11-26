@@ -15,12 +15,13 @@ fn cc_keygen(
         cosmian_cover_crypt::test_utils::cc_keygen(rng, complete)?;
     // Remove the `SEC::MED` attribute to keep using the same access policy as
     // before.
-    msk.access_structure
-        .del_attribute(&QualifiedAttribute::new(
+    Covercrypt::edit_msk(&mut msk, |access_structure| {
+        access_structure.del_attribute(&QualifiedAttribute::new(
             "SEC".to_owned(),
             "MED".to_owned(),
-        ))?;
-    let pk = Covercrypt::update_msk(&mut msk)?;
+        ))
+    })?;
+    let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
     Ok((msk, pk))
 }
 
@@ -97,7 +98,7 @@ macro_rules! gen_enc {
         let (k, enc) = Covercrypt::encaps(
             &mut $rng,
             &$pk,
-            &AccessPolicy::parse($ap).unwrap(),
+            AccessPolicy::parse($ap.clone()).unwrap(),
         )
         .unwrap();
         assert_eq!(enc.count(), $cnt);
@@ -107,10 +108,10 @@ macro_rules! gen_enc {
 
 macro_rules! gen_usk {
     ($rng:ident, $msk:ident, $ap:ident, $cnt:ident) => {{
-        let usk = Covercrypt::generate_user_secret_key(
+        let usk = Covercrypt::gen_usk(
             &mut $rng,
             &mut $msk,
-            &AccessPolicy::parse($ap).unwrap(),
+            AccessPolicy::parse($ap).unwrap(),
         )
         .unwrap();
         assert_eq!(usk.count(), $cnt);
@@ -125,7 +126,7 @@ fn bench_serialization(c: &mut Criterion) {
     {
         let mut group = c.benchmark_group(format!(
             "MSK serialization ({} rights)",
-            omega_size(&msk.access_structure).unwrap()
+            omega_size(msk.access_structure()).unwrap()
         ));
         group.bench_function("serialize", |b| {
             b.iter_batched(
@@ -147,7 +148,7 @@ fn bench_serialization(c: &mut Criterion) {
     {
         let mut group = c.benchmark_group(format!(
             "PK serialization ({} rights)",
-            omega_size(&pk.access_structure).unwrap()
+            omega_size(pk.access_structure()).unwrap()
         ));
         group.bench_function("serialize", |b| {
             b.iter_batched(
@@ -211,10 +212,8 @@ fn bench_usk_keygen(c: &mut Criterion) {
                             .unwrap()
                     },
                     |mut msk| {
-                        Covercrypt::generate_user_secret_key(
-                            &mut rng, &mut msk, &uap,
-                        )
-                        .unwrap()
+                        Covercrypt::gen_usk(&mut rng, &mut msk, uap.clone())
+                            .unwrap()
                     },
                     BatchSize::SmallInput,
                 )
@@ -233,7 +232,9 @@ fn bench_pre_quantum_encapsulation(c: &mut Criterion) {
             let _ = gen_enc!(rng, pk, enc_ap, cnt_enc);
             let eap = AccessPolicy::parse(enc_ap).unwrap();
             group.bench_function(format!("{:?} encs", cnt_enc), |b| {
-                b.iter(|| Covercrypt::encaps(&mut rng, &pk, &eap).unwrap())
+                b.iter(|| {
+                    Covercrypt::encaps(&mut rng, &pk, eap.clone()).unwrap()
+                })
             });
         }
     }
@@ -265,12 +266,18 @@ fn bench_pre_quantum_decapsulation(c: &mut Criterion) {
                                 let mut rng = CsRng::from_entropy().unwrap();
 
                                 (
-                                    Covercrypt::generate_user_secret_key(
-                                        &mut rng, &mut msk, &uap,
+                                    Covercrypt::gen_usk(
+                                        &mut rng,
+                                        &mut msk,
+                                        uap.clone(),
                                     )
                                     .unwrap(),
-                                    Covercrypt::encaps(&mut rng, &pk, &eap)
-                                        .unwrap(),
+                                    Covercrypt::encaps(
+                                        &mut rng,
+                                        &pk,
+                                        eap.clone(),
+                                    )
+                                    .unwrap(),
                                     rng,
                                 )
                             },
@@ -297,7 +304,9 @@ fn bench_hybridized_encapsulation(c: &mut Criterion) {
             let eap = AccessPolicy::parse(enc_ap).unwrap();
             let _ = gen_enc!(rng, pk, enc_ap, cnt_enc);
             group.bench_function(format!("{:?} encs", cnt_enc), |b| {
-                b.iter(|| Covercrypt::encaps(&mut rng, &pk, &eap).unwrap())
+                b.iter(|| {
+                    Covercrypt::encaps(&mut rng, &pk, eap.clone()).unwrap()
+                })
             });
         }
     }
@@ -330,12 +339,18 @@ fn bench_hybridized_decapsulation(c: &mut Criterion) {
                             || {
                                 let mut rng = CsRng::from_entropy().unwrap();
                                 (
-                                    Covercrypt::generate_user_secret_key(
-                                        &mut rng, &mut msk, &uap,
+                                    Covercrypt::gen_usk(
+                                        &mut rng,
+                                        &mut msk,
+                                        uap.clone(),
                                     )
                                     .unwrap(),
-                                    Covercrypt::encaps(&mut rng, &pk, &eap)
-                                        .unwrap(),
+                                    Covercrypt::encaps(
+                                        &mut rng,
+                                        &pk,
+                                        eap.clone(),
+                                    )
+                                    .unwrap(),
                                     rng,
                                 )
                             },

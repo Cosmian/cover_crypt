@@ -223,7 +223,7 @@ impl AccessPolicy {
     /// attributes. Returns the DNF as the list of its conjunctions, themselves
     /// represented as the list of their attributes.
     #[must_use]
-    pub fn to_dnf(&self) -> Vec<Vec<QualifiedAttribute>> {
+    pub fn to_dnf(self) -> Vec<Vec<QualifiedAttribute>> {
         match self {
             Self::Term(attr) => vec![vec![attr.clone()]],
             Self::Conjunction(lhs, rhs) => {
