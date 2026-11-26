@@ -54,8 +54,6 @@ cosmian_libcrux_provider = { git = "https://github.com/Cosmian/crypto_core", bra
 ml-kem = { version = "0.2", features = ["zeroize", "deterministic"] }
 pest = "2.9.4"
 pest_derive = "2.9.4"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["preserve_order"] }
 zeroize = "1.8"
 
 [dev-dependencies]
