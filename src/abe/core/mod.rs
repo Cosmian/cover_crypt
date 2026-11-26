@@ -481,13 +481,13 @@ impl MasterSecretKey {
     /// none is given.
     pub(crate) fn gen_pk(
         &self,
-        rights: Option<&BTreeSet<Right>>,
+        rights: &BTreeSet<Right>,
     ) -> Result<PublicKey, Error> {
         let h = self.tsk.binding_point();
         let encryption_keys = {
             let mut ekeys = BTreeMap::new();
             for (r, secrets) in self.secrets.iter() {
-                if rights.map(|rights| rights.contains(r)).unwrap_or(true) {
+                if rights.contains(r) {
                     if let Some((e_stt, h_stt, rev)) = secrets.front() {
                         if &EncryptionStatus::EncryptDecrypt == e_stt {
                             let sk = RightSecretKey::from_seed(

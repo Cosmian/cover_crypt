@@ -1,7 +1,6 @@
 use crate::{
-    Error,
-    abe::gen_structure,
-    abe::{Covercrypt, MasterSecretKey, PublicKey},
+    AccessPolicy, Error,
+    abe::{Covercrypt, MasterSecretKey, PublicKey, gen_structure},
 };
 use cosmian_crypto_core::reexport::rand_core::CryptoRngCore;
 
@@ -14,7 +13,7 @@ pub fn cc_keygen(
     Covercrypt::edit_msk(&mut msk, |access_structure| {
         gen_structure(access_structure, complete)
     })?;
-    let pk = Covercrypt::gen_pk(&msk, None)?;
+    let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
     Ok((msk, pk))
 }
 
@@ -46,7 +45,7 @@ mod tests {
             )
         })?;
 
-        let pk = Covercrypt::gen_pk(&msk, None)?;
+        let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
 
         let (_, encrypted_header) = EncryptedHeader::generate(
             &mut rng,
@@ -167,7 +166,7 @@ mod tests {
         })?;
 
         // update the master keys
-        let pk = Covercrypt::gen_pk(&msk, None)?;
+        let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
 
         assert!(
             encrypted_header
@@ -397,7 +396,7 @@ mod tests {
             AccessPolicy::Term(QualifiedAttribute::from(("SEC", "TOP"))),
         )?;
 
-        let pk = Covercrypt::gen_pk(&msk, None)?;
+        let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
 
         //
         // Encrypt with new attribute
@@ -440,7 +439,7 @@ mod tests {
         let mut rng = CsRng::from_entropy();
         let ap = AccessPolicy::parse("*").unwrap();
         let mut msk = Covercrypt::setup(&mut rng).unwrap();
-        let pk = Covercrypt::gen_pk(&msk, None).unwrap();
+        let pk = Covercrypt::gen_pk(&msk, ap.clone()).unwrap();
         let usk = Covercrypt::gen_usk(&mut rng, &mut msk, ap.clone()).unwrap();
         let (secret, bc) = Covercrypt::encaps(&mut rng, &pk, &ap).unwrap();
         let res = Covercrypt::decaps(&mut rng, &usk, &bc).unwrap();

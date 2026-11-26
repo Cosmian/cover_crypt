@@ -369,7 +369,7 @@ mod tests {
 
             let mut msk = setup(MIN_TRACING_LEVEL + 2, &mut rng).unwrap();
             update_msk(&mut msk, universe.clone()).unwrap();
-            let pk = msk.gen_pk(None).unwrap();
+            let pk = msk.gen_pk(&universe.keys().cloned().collect()).unwrap();
             let usk = usk_keygen(&mut rng, &mut msk, user_set).unwrap();
             let (_, enc) = encaps(&mut rng, &pk, &target_set).unwrap();
 

@@ -595,7 +595,7 @@ impl ConfigurableKEM {
                     }
                 })?;
 
-                let pk = Covercrypt::gen_pk(&msk, None)?;
+                let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
 
                 Ok((
                     ConfigurableKemDk(tag, msk.serialize()?),

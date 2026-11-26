@@ -40,7 +40,8 @@ fn main() {
     //
     // Rekey the user access policy.
     Covercrypt::rekey(&mut msk, access_policy.clone()).unwrap();
-    let pk = Covercrypt::gen_pk(&msk, None).unwrap();
+    let pk =
+        Covercrypt::gen_pk(&msk, AccessPolicy::parse("*").unwrap()).unwrap();
 
     let enc_policy = AccessPolicy::parse("Security Level::Top Secret").unwrap();
     // Encrypt with rotated attribute

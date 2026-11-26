@@ -56,7 +56,13 @@ fn test_encapsulation() {
         ]),
     )
     .unwrap();
-    let pk = msk.gen_pk(None).unwrap();
+
+    let pk = msk
+        .gen_pk(&BTreeSet::from_iter([
+            other_coordinate.clone(),
+            target_coordinate.clone(),
+        ]))
+        .unwrap();
 
     let (key, enc) = encaps(
         &mut rng,
@@ -99,7 +105,9 @@ fn test_update() {
     assert_eq!(msk.tsk.tracing_level(), MIN_TRACING_LEVEL);
     assert_eq!(msk.secrets.len(), 0);
 
-    let pk = msk.gen_pk(None).unwrap();
+    let pk = msk
+        .gen_pk(&msk.access_structure.omega_rights().unwrap())
+        .unwrap();
     assert_eq!(pk.tpk.tracing_level(), MIN_TRACING_LEVEL);
     assert_eq!(pk.encryption_keys.len(), 0);
 
@@ -119,7 +127,7 @@ fn test_update() {
     update_msk(&mut msk, coordinates.clone()).unwrap();
     assert_eq!(msk.secrets.len(), 30);
 
-    let pk = msk.gen_pk(None).unwrap();
+    let pk = msk.gen_pk(&msk.secrets.keys().cloned().collect()).unwrap();
     assert_eq!(pk.encryption_keys.len(), 30);
 
     // Deprecate half coordinates.
@@ -136,7 +144,7 @@ fn test_update() {
         });
     update_msk(&mut msk, coordinates.clone()).unwrap();
     assert_eq!(msk.secrets.len(), 30);
-    let pk = msk.gen_pk(None).unwrap();
+    let pk = msk.gen_pk(&msk.secrets.keys().cloned().collect()).unwrap();
     assert_eq!(pk.encryption_keys.len(), 15);
 
     // Keep only 10 coordinates.
@@ -144,7 +152,7 @@ fn test_update() {
         coordinates.into_iter().take(10).collect::<BTreeMap<_, _>>();
     update_msk(&mut msk, coordinates).unwrap();
     assert_eq!(msk.secrets.len(), 10);
-    let pk = msk.gen_pk(None).unwrap();
+    let pk = msk.gen_pk(&msk.secrets.keys().cloned().collect()).unwrap();
     assert_eq!(pk.encryption_keys.len(), 5);
 }
 
@@ -182,7 +190,8 @@ fn test_rekey() {
         ]),
     )
     .unwrap();
-    let pk = msk.gen_pk(None).unwrap();
+
+    let pk = msk.gen_pk(&universe).unwrap();
     let mut usk_1 = usk_keygen(&mut rng, &mut msk, subspace_1.clone()).unwrap();
     let mut usk_2 = usk_keygen(&mut rng, &mut msk, subspace_2.clone()).unwrap();
 
@@ -202,8 +211,8 @@ fn test_rekey() {
     assert_eq!(None, decaps(&mut rng, &usk_2, &old_enc_1).unwrap());
 
     // Re-key all space coordinates.
-    rekey(&mut msk, universe).unwrap();
-    let pk = msk.gen_pk(None).unwrap();
+    rekey(&mut msk, universe.clone()).unwrap();
+    let pk = msk.gen_pk(&universe).unwrap();
 
     let (new_key_1, new_enc_1) = encaps(&mut rng, &pk, &subspace_1).unwrap();
     let (new_key_2, new_enc_2) = encaps(&mut rng, &pk, &subspace_2).unwrap();
@@ -310,7 +319,9 @@ fn test_reencrypt_with_msk() {
     );
 
     Covercrypt::rekey(&mut msk, ap.clone()).unwrap();
-    let new_pk = msk.gen_pk(None).unwrap();
+    let new_pk = msk
+        .gen_pk(&msk.access_structure.omega_rights().unwrap())
+        .unwrap();
     let (new_key, new_enc) =
         Covercrypt::recaps(&mut rng, &msk, &new_pk, &old_enc).unwrap();
     Covercrypt::refresh_usk(&mut rng, &mut msk, &mut usk, true).unwrap();

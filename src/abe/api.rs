@@ -72,13 +72,9 @@ impl Covercrypt {
     /// structure.
     pub fn gen_pk(
         msk: &MasterSecretKey,
-        ap: Option<AccessPolicy>,
+        ap: AccessPolicy,
     ) -> Result<PublicKey, Error> {
-        msk.gen_pk(
-            ap.map(|ap| msk.access_structure.ap_to_enc_rights(ap))
-                .transpose()?
-                .as_ref(),
-        )
+        msk.gen_pk(&msk.access_structure.ap_to_usk_rights(ap)?)
     }
 
     /// Generates a fresh USK associated to the given access policy.
