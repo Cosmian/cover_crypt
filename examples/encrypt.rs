@@ -4,7 +4,7 @@ use std::{
 };
 
 use cosmian_cover_crypt::{
-    AccessPolicy, MasterPublicKey, MasterSecretKey, UserSecretKey, XEnc,
+    AccessPolicy, MasterSecretKey, PublicKey, UserSecretKey, XEnc,
     api::Covercrypt, test_utils::cc_keygen, traits::PkeAc,
 };
 use cosmian_crypto_core::{
@@ -19,7 +19,7 @@ use cosmian_openssl_provider::hash::Sha256;
 fn generate_new(
     rng: &mut impl CryptoRng,
     msk: &mut MasterSecretKey,
-    mpk: &MasterPublicKey,
+    pk: &PublicKey,
 ) {
     let ap = AccessPolicy::parse("DPT::FIN && SEC::TOP").unwrap();
 
@@ -31,7 +31,7 @@ fn generate_new(
         { Aes256Gcm::TAG_LENGTH },
         Sha256,
         Aes256Gcm,
-    >>::encrypt(rng, mpk, &ap, b"gotcha")
+    >>::encrypt(rng, pk, &ap, b"gotcha")
     .expect("cannot encrypt!");
 
     // Ensure decryption is OK
@@ -105,11 +105,11 @@ fn generate_new(
 fn main() {
     let ap = AccessPolicy::parse("DPT::FIN && SEC::TOP").unwrap();
     let mut rng = CsRng::from_entropy().unwrap();
-    let (mut _msk, mpk) = cc_keygen(&mut rng, false).unwrap();
+    let (mut _msk, pk) = cc_keygen(&mut rng, false).unwrap();
 
     // Un-comment this line to generate new usk.txt and ctx.txt files.
     //
-    // generate_new(&cc, &mut _msk, &mpk);
+    // generate_new(&cc, &mut _msk, &pk);
 
     let ptx = "testing encryption/decryption".as_bytes();
 
@@ -120,7 +120,7 @@ fn main() {
             { Aes256Gcm::TAG_LENGTH },
             Sha256,
             Aes256Gcm,
-        >>::encrypt(&mut rng, &mpk, &ap, ptx)
+        >>::encrypt(&mut rng, &pk, &ap, ptx)
         .expect("cannot encrypt!");
     }
 }

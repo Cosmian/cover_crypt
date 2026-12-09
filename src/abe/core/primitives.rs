@@ -2,7 +2,7 @@ use crate::{
     Error,
     abe::{
         core::{
-            KmacSignature, MIN_TRACING_LEVEL, MasterPublicKey, MasterSecretKey,
+            KmacSignature, MIN_TRACING_LEVEL, MasterSecretKey, PublicKey,
             Revision, RightPublicKey, RightSecretKey, SEED_LENGTH,
             SHARED_SECRET_LENGTH, SIGNATURE_LENGTH, SIGNING_KEY_LENGTH,
             TAG_LENGTH, TracingSecretKey, UserId, UserSecretKey, XEnc,
@@ -354,13 +354,13 @@ fn pre_quantum_encaps<'a>(
 /// Returns an error in case the public key is missing for some coordinate.
 pub fn encaps(
     rng: &mut impl CryptoRng,
-    mpk: &MasterPublicKey,
+    pk: &PublicKey,
     encryption_set: &BTreeSet<Right>,
 ) -> Result<(Secret<SHARED_SECRET_LENGTH>, XEnc), Error> {
     // A typed key container would avoid the need for casting in the match arms
     // but would also involve additional overhead.
     let (is_hybridized, mut coordinate_keys) =
-        mpk.select_subkeys(encryption_set)?;
+        pk.select_subkeys(encryption_set)?;
 
     // Shuffling must be performed *before* generating the final encapsulations
     // in order to have a deterministic digest.
@@ -371,7 +371,7 @@ pub fn encaps(
     match is_hybridized {
         HybridizationStatus::Classic => {
             let r = G_hash(&S)?;
-            let c = mpk.set_traps(&r);
+            let c = pk.set_traps(&r);
 
             let subkeys = coordinate_keys.into_iter().map(|subkey| {
                 if let RightPublicKey::PreQuantum { H } = subkey {
@@ -394,7 +394,7 @@ pub fn encaps(
         }
         HybridizationStatus::Hybridized => {
             let r = G_hash(&S)?;
-            let c = mpk.set_traps(&r);
+            let c = pk.set_traps(&r);
 
             let subkeys = coordinate_keys.into_iter().map(|subkey| {
                 if let RightPublicKey::Hybridized { H, ek } = subkey {

@@ -466,13 +466,13 @@ impl MasterSecretKey {
         self.tsk.tracers.iter().map(|(_, P)| P)
     }
 
-    /// Generates a new MPK holding the latest public information of each right
+    /// Generates a new PK holding the latest public information of each right
     /// defined by the given access policy or each right defined in Omega if
     /// none is given.
-    pub(crate) fn mpk(
+    pub(crate) fn gen_pk(
         &self,
         rights: Option<&BTreeSet<Right>>,
-    ) -> Result<MasterPublicKey, Error> {
+    ) -> Result<PublicKey, Error> {
         let h = self.tsk.binding_point();
         let encryption_keys = {
             let mut ekeys = BTreeMap::new();
@@ -497,7 +497,7 @@ impl MasterSecretKey {
             ekeys
         };
 
-        Ok(MasterPublicKey {
+        Ok(PublicKey {
             tpk: self.tsk.tpk(),
             encryption_keys,
             access_structure: self.access_structure.clone(),
@@ -512,14 +512,14 @@ impl MasterSecretKey {
 /// - the public keys for each right in Omega;
 /// - the access structure.
 #[derive(Debug, PartialEq, Clone)]
-pub struct MasterPublicKey {
+pub struct PublicKey {
     tpk: TracingPublicKey,
     encryption_keys: BTreeMap<Right, RightPublicKey>,
     pub access_structure: AccessStructure,
 }
 
-impl MasterPublicKey {
-    /// Returns the tracing level of this MPK.
+impl PublicKey {
+    /// Returns the tracing level of this PK.
     pub fn tracing_level(&self) -> usize {
         self.tpk.tracing_level()
     }

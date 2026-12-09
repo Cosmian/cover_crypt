@@ -1,7 +1,7 @@
 use crate::{
     Error,
     abe::{
-        AccessPolicy, Covercrypt, MasterPublicKey, UserSecretKey,
+        AccessPolicy, Covercrypt, PublicKey, UserSecretKey,
         core::{SHARED_SECRET_LENGTH, XEnc},
         traits::KemAc,
     },
@@ -25,12 +25,12 @@ impl EncryptedHeader {
     /// Returns the encrypted header along with the secret.
     pub fn generate(
         rng: &mut impl CryptoRng,
-        mpk: &MasterPublicKey,
+        pk: &PublicKey,
         ap: &AccessPolicy,
         metadata: Option<&[u8]>,
         authentication_data: &[u8],
     ) -> Result<(Secret<SHARED_SECRET_LENGTH>, Self), Error> {
-        let (seed, encapsulation) = Covercrypt::encaps(rng, mpk, ap)?;
+        let (seed, encapsulation) = Covercrypt::encaps(rng, pk, ap)?;
 
         let encrypted_metadata = metadata
             .map(|bytes| {
@@ -150,7 +150,7 @@ mod serialization {
         use cosmian_crypto_core::{CsRng, bytes_ser_de::test_serialization};
 
         let mut rng = CsRng::from_entropy().unwrap();
-        let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
+        let (mut msk, pk) = cc_keygen(&mut rng, false).unwrap();
 
         let usk = Covercrypt::generate_user_secret_key(
             &mut rng,
@@ -167,7 +167,7 @@ mod serialization {
             let mut rng = CsRng::from_entropy().unwrap();
             let (secret, encrypted_header) = EncryptedHeader::generate(
                 &mut rng,
-                &mpk,
+                &pk,
                 &ap,
                 metadata,
                 authentication_data,
