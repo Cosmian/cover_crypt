@@ -224,11 +224,11 @@ mod tests {
         Covercrypt, QualifiedAttribute, assert_authorization,
         assert_unauthorization, test_utils::cc_keygen,
     };
-    use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+    use cosmian_crypto_core::CsRng;
 
     #[test]
     fn test_cc_kem() {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, true).unwrap();
 
         assert_authorization!(msk, mpk, "*", "*");

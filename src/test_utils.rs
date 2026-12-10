@@ -20,10 +20,10 @@ pub fn cc_keygen(
 #[macro_export]
 macro_rules! assert_authorization {
     ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
-        use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+        use cosmian_crypto_core::CsRng;
         use $crate::{AccessPolicy, Covercrypt, traits::KemAc};
 
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
 
         let (key, enc) = Covercrypt::encaps(
             &mut rng,
@@ -48,10 +48,10 @@ macro_rules! assert_authorization {
 #[macro_export]
 macro_rules! assert_unauthorization {
     ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
-        use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+        use cosmian_crypto_core::CsRng;
         use $crate::{AccessPolicy, Covercrypt, traits::KemAc};
 
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
 
         let (_, enc) = Covercrypt::encaps(
             &mut rng,
