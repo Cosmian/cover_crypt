@@ -1,7 +1,7 @@
 use crate::{
     Error,
     abe::policy::{
-        AccessPolicy, Attribute, Dimension, EncryptionStatus,
+        AccessPolicy, Attribute, BROADCAST, Dimension, EncryptionStatus,
         QualifiedAttribute, Right, Version,
         access_policy::{Name, NameRef},
         attribute::HybridizationStatus,
@@ -205,7 +205,9 @@ impl AccessStructure {
         &self,
         attr: &QualifiedAttribute,
     ) -> Result<&Attribute, Error> {
-        let name = NameRef::try_from(&*attr.dimension)?;
+        let name = NameRef::try_from(&*attr.dimension).map_err(|e| {
+            Error::InvalidName(format!("invalid dimension name: {e}"))
+        })?;
         let dimension = self.get_dimension(&name)?;
         dimension.get_attribute(&attr.attribute)
     }
@@ -301,7 +303,21 @@ impl AccessStructure {
             |mut rights, clause| {
                 let point = clause
                     .into_iter()
-                    .map(|attr| Ok(self.get_attribute(&attr)?.get_id()))
+                    .filter_map(|attr| {
+                        // Qualified attribute of the form `dim::*` are allowed
+                        // even though `*` is not a valid attribute name, but
+                        // `*::attr` is not allowed.
+                        if attr.dimension != BROADCAST
+                            && attr.attribute == BROADCAST
+                        {
+                            None
+                        } else {
+                            Some(
+                                self.get_attribute(&attr)
+                                    .map(Attribute::get_id),
+                            )
+                        }
+                    })
                     .collect::<Result<_, Error>>()?;
                 rights.insert(Right::from_point(point)?);
                 Ok(rights)

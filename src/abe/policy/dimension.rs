@@ -84,7 +84,9 @@ impl Dimension {
     ///
     /// Returns an error in case no attribute with the given name is found.
     pub fn get_attribute(&self, name: &str) -> Result<&Attribute, Error> {
-        let name = NameRef::try_from(name)?;
+        let name = NameRef::try_from(name).map_err(|e| {
+            Error::InvalidName(format!("invalid attribute name: {e}"))
+        })?;
         match self {
             Self::Anarchy(attributes) => attributes.get(&*name),
             Self::Hierarchy(attributes) => attributes.get(&*name),
@@ -154,9 +156,9 @@ impl Dimension {
                 let new_attributes = {
                     let mut new_attributes = Dict::new();
                     if let Some(after) = after {
+                        let mut is_found = false;
                         for (n, a) in attributes.iter().take_while({
-                            let mut is_found = false;
-                            move |(n, _)| {
+                            |(n, _)| {
                                 if &***n == after {
                                     is_found = true;
                                     true
@@ -166,6 +168,12 @@ impl Dimension {
                             }
                         }) {
                             new_attributes.insert(n.clone(), a.clone());
+                        }
+
+                        if !is_found {
+                            return Err(Error::AttributeNotFound(format!(
+                                "unknown attribute name {after}"
+                            )));
                         }
 
                         new_attributes.insert(

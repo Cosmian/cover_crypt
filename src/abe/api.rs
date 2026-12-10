@@ -218,39 +218,114 @@ impl<
 }
 
 /// Select a single feature combination.
-#[cfg(all(
-    feature = "curve25519",
-    feature = "mlkem-512",
-    not(feature = "p-256"),
-    not(feature = "mlkem-768")
-))]
 #[cfg(test)]
 mod tests {
     use crate::{
-        AccessPolicy, Covercrypt, test_utils::cc_keygen, traits::KemAc,
+        AccessPolicy, Covercrypt, QualifiedAttribute, test_utils::cc_keygen,
+        traits::KemAc,
     };
-    use cosmian_crypto_core::{
-        CsRng, bytes_ser_de::Serializable, reexport::rand_core::SeedableRng,
-    };
-    use regression_test::RegTest;
+    use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+
+    macro_rules! assert_authorization {
+        ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
+            let mut rng = CsRng::from_entropy();
+
+            let (key, enc) = Covercrypt::encaps(
+                &mut rng,
+                &$mpk,
+                &AccessPolicy::parse($eap).unwrap(),
+            )
+            .unwrap();
+
+            let usk = Covercrypt::generate_user_secret_key(
+                &mut rng,
+                &mut $msk,
+                &AccessPolicy::parse($uap).unwrap(),
+            )
+            .unwrap();
+
+            let res = Covercrypt::decaps(&mut rng, &usk, &enc).unwrap();
+
+            assert_eq!(Some(key), res);
+        }};
+    }
 
     #[test]
-    fn test_regressions() {
-        {
-            // Ensure the (MSK, MPK) couple can be deterministically populated.
-            let mut rng = CsRng::from_seed([0; 32]);
-            let (msk_1, mpk_1) = cc_keygen(&mut rng, true).unwrap();
-            let mut rng = CsRng::from_seed([0; 32]);
-            let (msk_2, mpk_2) = cc_keygen(&mut rng, true).unwrap();
-
-            assert_eq!(msk_1, msk_2);
-            assert_eq!(mpk_1, mpk_2);
-        }
-
-        let mut rng = CsRng::from_seed([0; 32]);
+    fn test_cc_kem() {
+        let mut rng = CsRng::from_entropy();
         let (mut msk, mpk) = cc_keygen(&mut rng, true).unwrap();
 
-        let usk_1 = Covercrypt::generate_user_secret_key(
+        assert_authorization!(msk, mpk, "*", "*");
+
+        assert_authorization!(msk, mpk, "*", "SEC::LOW");
+        assert_authorization!(msk, mpk, "*", "SEC::TOP");
+
+        assert_authorization!(msk, mpk, "SEC::LOW", "SEC::*");
+        assert_authorization!(msk, mpk, "SEC::TOP", "SEC::*");
+
+        assert_authorization!(
+            msk,
+            mpk,
+            "DPT::DEV && SEC::LOW",
+            "DPT::* && SEC::*"
+        );
+        assert_authorization!(
+            msk,
+            mpk,
+            "DPT::MKG && SEC::TOP",
+            "DPT::* &&
+        SEC::*"
+        );
+
+        msk.access_structure
+            .add_attribute(
+                QualifiedAttribute::new(
+                    "SEC".to_string(),
+                    "LOWEST".to_string(),
+                ),
+                crate::HybridizationStatus::Classic,
+                None,
+            )
+            .unwrap();
+
+        let mpk = Covercrypt::update_msk(&mut msk).unwrap();
+
+        assert_authorization!(msk, mpk, "SEC::LOWEST", "SEC::LOW");
+    }
+
+    #[cfg(all(
+        feature = "curve25519",
+        feature = "mlkem-512",
+        not(feature = "p-256"),
+        not(feature = "mlkem-768")
+    ))]
+    mod non_regression {
+
+        use crate::{
+            AccessPolicy, Covercrypt, test_utils::cc_keygen, traits::KemAc,
+        };
+        use cosmian_crypto_core::{
+            CsRng, bytes_ser_de::Serializable, reexport::rand_core::SeedableRng,
+        };
+        use regression_test::RegTest;
+
+        #[test]
+        fn test_regressions() {
+            {
+                // Ensure the (MSK, MPK) couple can be deterministically populated.
+                let mut rng = CsRng::from_seed([0; 32]);
+                let (msk_1, mpk_1) = cc_keygen(&mut rng, true).unwrap();
+                let mut rng = CsRng::from_seed([0; 32]);
+                let (msk_2, mpk_2) = cc_keygen(&mut rng, true).unwrap();
+
+                assert_eq!(msk_1, msk_2);
+                assert_eq!(mpk_1, mpk_2);
+            }
+
+            let mut rng = CsRng::from_seed([0; 32]);
+            let (mut msk, mpk) = cc_keygen(&mut rng, true).unwrap();
+
+            let usk_1 = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
             &AccessPolicy::parse(
@@ -260,7 +335,7 @@ mod tests {
         )
         .unwrap();
 
-        let usk_2 = Covercrypt::generate_user_secret_key(
+            let usk_2 = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
             &AccessPolicy::parse(
@@ -270,7 +345,7 @@ mod tests {
         )
         .unwrap();
 
-        let enc_1 = Covercrypt::encaps(
+            let enc_1 = Covercrypt::encaps(
             &mut rng,
             &mpk,
             &AccessPolicy::parse(
@@ -280,35 +355,36 @@ mod tests {
         )
         .unwrap();
 
-        let enc_2 = Covercrypt::encaps(
-            &mut rng,
-            &mpk,
-            &AccessPolicy::parse("*").unwrap(),
-        )
-        .unwrap();
+            let enc_2 = Covercrypt::encaps(
+                &mut rng,
+                &mpk,
+                &AccessPolicy::parse("*").unwrap(),
+            )
+            .unwrap();
 
-        RegTest::new("./test-data/msk")
-            .unwrap()
-            .regtest_dbg(msk.serialize().unwrap().to_vec());
+            RegTest::new("./test-data/msk")
+                .unwrap()
+                .regtest_dbg(msk.serialize().unwrap().to_vec());
 
-        RegTest::new("./test-data/mpk")
-            .unwrap()
-            .regtest_dbg(mpk.serialize().unwrap().to_vec());
+            RegTest::new("./test-data/mpk")
+                .unwrap()
+                .regtest_dbg(mpk.serialize().unwrap().to_vec());
 
-        RegTest::new("./test-data/usk_1")
-            .unwrap()
-            .regtest_dbg(usk_1.serialize().unwrap().to_vec());
+            RegTest::new("./test-data/usk_1")
+                .unwrap()
+                .regtest_dbg(usk_1.serialize().unwrap().to_vec());
 
-        RegTest::new("./test-data/usk_2")
-            .unwrap()
-            .regtest_dbg(usk_2.serialize().unwrap().to_vec());
+            RegTest::new("./test-data/usk_2")
+                .unwrap()
+                .regtest_dbg(usk_2.serialize().unwrap().to_vec());
 
-        RegTest::new("./test-data/enc_1")
-            .unwrap()
-            .regtest_dbg(enc_1.serialize().unwrap().to_vec());
+            RegTest::new("./test-data/enc_1")
+                .unwrap()
+                .regtest_dbg(enc_1.serialize().unwrap().to_vec());
 
-        RegTest::new("./test-data/enc_2")
-            .unwrap()
-            .regtest_dbg(enc_2.serialize().unwrap().to_vec());
+            RegTest::new("./test-data/enc_2")
+                .unwrap()
+                .regtest_dbg(enc_2.serialize().unwrap().to_vec());
+        }
     }
 }

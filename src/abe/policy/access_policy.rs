@@ -441,7 +441,10 @@ impl Serializable for AccessPolicy {
 #[cfg(test)]
 mod tests {
     use super::{AccessPolicy, validate_name};
-    use crate::{QualifiedAttribute, abe::policy::attribute::Version};
+    use crate::{
+        QualifiedAttribute,
+        abe::policy::{Name, attribute::Version},
+    };
     use cosmian_crypto_core::bytes_ser_de::test_serialization;
 
     #[test]
@@ -451,6 +454,9 @@ mod tests {
         assert!(validate_name("A----1").is_err());
         assert!(validate_name("1-A").is_err());
         assert!(validate_name("*").is_err());
+
+        assert!(Name::try_from("D-1".to_string()).is_ok());
+        assert!(Name::try_from("D 1".to_string()).is_err());
     }
 
     #[test]
@@ -661,10 +667,12 @@ mod tests {
         // These are invalid access policies.
         //
 
+        assert!(AccessPolicy::parse("*::A").is_err());
         assert!(AccessPolicy::parse("").is_err());
         assert!(AccessPolicy::parse("()").is_err());
         assert!(AccessPolicy::parse("D1").is_err());
         assert!(AccessPolicy::parse("D1::A || ").is_err());
+        assert!(AccessPolicy::parse("D - 1::A").is_err());
         assert!(AccessPolicy::parse("D1::A && ").is_err());
         assert!(AccessPolicy::parse("D1::A (&& D2::A || D2::B)").is_err());
         assert!(AccessPolicy::parse("|| D2::B").is_err());
