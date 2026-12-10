@@ -254,7 +254,6 @@ mod tests {
         not(feature = "mlkem-768")
     ))]
     mod non_regression {
-
         use crate::{
             AccessPolicy, Covercrypt, test_utils::cc_keygen, traits::KemAc,
         };
@@ -279,7 +278,7 @@ mod tests {
             let mut rng = CsRng::from_seed([0; 32]);
             let (mut msk, pk) = cc_keygen(&mut rng, true).unwrap();
 
-            let usk_1 = Covercrypt::generate_user_secret_key(
+            let usk_1 = Covercrypt::gen_usk(
             &mut rng,
             &mut msk,
             AccessPolicy::parse(
