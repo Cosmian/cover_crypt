@@ -10,7 +10,7 @@ mod tests;
 #[cfg(feature = "test-utils")]
 pub use access_structure::omega_size;
 
-pub use access_policy::{AccessPolicy, BROADCAST, Name, NameRef};
+pub use access_policy::{AccessPolicy, BROADCAST, Name};
 pub use access_structure::AccessStructure;
 pub use attribute::{
     EncryptionStatus, HybridizationStatus, QualifiedAttribute,

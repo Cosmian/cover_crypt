@@ -1,7 +1,7 @@
 use super::{EncryptionStatus, HybridizationStatus};
 use crate::{
     Error,
-    abe::policy::{BROADCAST, Name, NameRef},
+    abe::policy::{BROADCAST, Name},
     data_struct::Dict,
 };
 use serde::{Deserialize, Serialize};
@@ -84,12 +84,9 @@ impl Dimension {
     ///
     /// Returns an error in case no attribute with the given name is found.
     pub fn get_attribute(&self, name: &str) -> Result<&Attribute, Error> {
-        let name = NameRef::try_from(name).map_err(|e| {
-            Error::InvalidName(format!("invalid attribute name: {e}"))
-        })?;
         match self {
-            Self::Anarchy(attributes) => attributes.get(&*name),
-            Self::Hierarchy(attributes) => attributes.get(&*name),
+            Self::Anarchy(attributes) => attributes.get(name),
+            Self::Hierarchy(attributes) => attributes.get(name),
         }
         .ok_or(Error::AttributeNotFound(name.to_string()))
     }
@@ -212,14 +209,13 @@ impl Dimension {
     ///
     /// Returns an error if no attribute with this name is found.
     pub fn remove_attribute(&mut self, name: &str) -> Result<(), Error> {
-        let name = NameRef::try_from(name)?;
         match self {
             Self::Anarchy(attributes) => attributes
-                .remove(&*name)
+                .remove(name)
                 .map(|_| ())
                 .ok_or(Error::AttributeNotFound(name.to_string())),
             Self::Hierarchy(attributes) => attributes
-                .remove(&*name)
+                .remove(name)
                 .map(|_| ())
                 .ok_or(Error::AttributeNotFound(name.to_string())),
         }
@@ -230,16 +226,15 @@ impl Dimension {
     /// # Errors
     /// Returns an error if no attribute with this name is found.
     pub fn disable_attribute(&mut self, name: &str) -> Result<(), Error> {
-        let name = NameRef::try_from(name)?;
         match self {
             Self::Anarchy(attributes) => attributes
-                .get_mut(&*name)
+                .get_mut(name)
                 .map(|attr| {
                     attr.encryption_status = EncryptionStatus::DecryptOnly
                 })
                 .ok_or(Error::AttributeNotFound(name.to_string())),
             Self::Hierarchy(attributes) => attributes
-                .get_mut(&*name)
+                .get_mut(name)
                 .map(|attr| {
                     attr.encryption_status = EncryptionStatus::DecryptOnly
                 })
@@ -258,7 +253,6 @@ impl Dimension {
         old_name: &str,
         new_name: String,
     ) -> Result<(), Error> {
-        let old_name = NameRef::try_from(old_name)?;
         let new_name = Name::try_from(new_name)?;
         match self {
             Self::Anarchy(attributes) => {
@@ -267,7 +261,7 @@ impl Dimension {
                         "New attribute name is already used in the same dimension".to_string(),
                     ));
                 }
-                match attributes.remove(&*old_name) {
+                match attributes.remove(old_name) {
                     Some(attr_params) => {
                         attributes.insert(new_name, attr_params);
                         Ok(())
@@ -276,7 +270,7 @@ impl Dimension {
                 }
             }
             Self::Hierarchy(attributes) => attributes
-                .update_key(&*old_name, new_name)
+                .update_key(old_name, new_name)
                 .map_err(|e| Error::OperationNotPermitted(e.to_string())),
         }
     }

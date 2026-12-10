@@ -2,8 +2,7 @@ use crate::{
     Error,
     abe::policy::{
         AccessPolicy, Attribute, BROADCAST, Dimension, EncryptionStatus,
-        QualifiedAttribute, Right, Version,
-        access_policy::{Name, NameRef},
+        QualifiedAttribute, Right, Version, access_policy::Name,
         attribute::HybridizationStatus,
     },
     data_struct::Dict,
@@ -92,9 +91,8 @@ impl AccessStructure {
     /// Refreshed keys loose the ability to decrypt for an access policy
     /// belonging to the semantic space of the removed dimension.
     pub fn del_dimension(&mut self, name: &str) -> Result<(), Error> {
-        let name = NameRef::try_from(name)?;
         self.dimensions
-            .remove(&*name)
+            .remove(name)
             .map(|_| ())
             .ok_or(Error::DimensionNotFound(name.to_string()))
     }
@@ -148,8 +146,7 @@ impl AccessStructure {
         &mut self,
         attr: &QualifiedAttribute,
     ) -> Result<(), Error> {
-        let dimension = NameRef::try_from(&*attr.dimension)?;
-        if let Some(dim) = self.dimensions.get_mut(&*dimension) {
+        if let Some(dim) = self.dimensions.get_mut(&*attr.dimension) {
             dim.remove_attribute(&attr.attribute)
         } else {
             Err(Error::DimensionNotFound(attr.dimension.to_string()))
@@ -162,10 +159,11 @@ impl AccessStructure {
         attribute: &QualifiedAttribute,
         new_name: String,
     ) -> Result<(), Error> {
-        let dimension = NameRef::try_from(&*attribute.dimension)?;
-        match self.dimensions.get_mut(&*dimension) {
+        match self.dimensions.get_mut(&*attribute.dimension) {
             Some(d) => d.rename_attribute(&attribute.attribute, new_name),
-            None => Err(Error::DimensionNotFound(dimension.to_string())),
+            None => {
+                Err(Error::DimensionNotFound(attribute.dimension.to_string()))
+            }
         }
     }
 
@@ -178,9 +176,8 @@ impl AccessStructure {
     ///
     /// Fails if there is no such dimension.
     pub fn get_dimension(&self, name: &str) -> Result<&Dimension, Error> {
-        let name = NameRef::try_from(name)?;
         self.dimensions
-            .get(&*name)
+            .get(name)
             .ok_or_else(|| Error::DimensionNotFound(name.to_string()))
     }
 
@@ -205,10 +202,7 @@ impl AccessStructure {
         &self,
         attr: &QualifiedAttribute,
     ) -> Result<&Attribute, Error> {
-        let name = NameRef::try_from(&*attr.dimension).map_err(|e| {
-            Error::InvalidName(format!("invalid dimension name: {e}"))
-        })?;
-        let dimension = self.get_dimension(&name)?;
+        let dimension = self.get_dimension(&attr.dimension)?;
         dimension.get_attribute(&attr.attribute)
     }
 
@@ -221,8 +215,7 @@ impl AccessStructure {
         &mut self,
         attr: &QualifiedAttribute,
     ) -> Result<(), Error> {
-        let name = NameRef::try_from(&*attr.dimension)?;
-        match self.dimensions.get_mut(&*name) {
+        match self.dimensions.get_mut(&*attr.dimension) {
             Some(d) => d.disable_attribute(&attr.attribute),
             None => Err(Error::DimensionNotFound(attr.dimension.to_string())),
         }

@@ -289,9 +289,9 @@ fn validate_name(name: &str) -> Result<(), Error> {
     }
 
     let ident = AccessPolicyParser::parse(Rule::ident, name)
-        .map_err(|_| Error::InvalidAccessPolicy(name.to_owned()))?
+        .map_err(|_| Error::InvalidName(name.to_owned()))?
         .next()
-        .ok_or_else(|| Error::InvalidAccessPolicy(name.to_owned()))?;
+        .ok_or_else(|| Error::InvalidName(name.to_owned()))?;
 
     if name != ident.as_span().as_str() {
         return Err(Error::InvalidName(format!(
@@ -300,26 +300,8 @@ fn validate_name(name: &str) -> Result<(), Error> {
             ident.as_span().as_str()
         )));
     }
+
     Ok(())
-}
-
-#[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
-pub struct NameRef<'a>(&'a str);
-
-impl<'a> Deref for NameRef<'a> {
-    type Target = str;
-
-    fn deref(&self) -> &Self::Target {
-        self.0
-    }
-}
-
-impl<'a> TryFrom<&'a str> for NameRef<'a> {
-    type Error = Error;
-
-    fn try_from(name: &'a str) -> Result<Self, Self::Error> {
-        validate_name(name).map(|_| Self(name))
-    }
 }
 
 #[derive(
@@ -356,18 +338,6 @@ impl TryFrom<String> for Name {
     }
 }
 
-impl<'a> From<&'a Name> for NameRef<'a> {
-    fn from(name: &'a Name) -> Self {
-        NameRef(&name.0)
-    }
-}
-
-impl<'a> From<NameRef<'a>> for Name {
-    fn from(value: NameRef<'a>) -> Self {
-        Self(value.to_string())
-    }
-}
-
 impl Serializable for Name {
     type Error = Error;
 
@@ -380,7 +350,9 @@ impl Serializable for Name {
     }
 
     fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-        de.read().map(Self).map_err(Error::from)
+        de.read::<String>()
+            .map_err(Error::from)
+            .and_then(Self::try_from)
     }
 }
 
