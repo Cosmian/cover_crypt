@@ -17,6 +17,62 @@ pub fn cc_keygen(
     Ok((msk, mpk))
 }
 
+#[macro_export]
+macro_rules! assert_authorization {
+    ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
+        use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+        use $crate::{AccessPolicy, Covercrypt, traits::KemAc};
+
+        let mut rng = CsRng::from_entropy();
+
+        let (key, enc) = Covercrypt::encaps(
+            &mut rng,
+            &$mpk,
+            &AccessPolicy::parse($eap).unwrap(),
+        )
+        .unwrap();
+
+        let usk = Covercrypt::generate_user_secret_key(
+            &mut rng,
+            &mut $msk,
+            &AccessPolicy::parse($uap).unwrap(),
+        )
+        .unwrap();
+
+        let res = Covercrypt::decaps(&mut rng, &usk, &enc).unwrap();
+
+        assert_eq!(Some(key), res);
+    }};
+}
+
+#[macro_export]
+macro_rules! assert_unauthorization {
+    ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
+        use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+        use $crate::{AccessPolicy, Covercrypt, traits::KemAc};
+
+        let mut rng = CsRng::from_entropy();
+
+        let (_, enc) = Covercrypt::encaps(
+            &mut rng,
+            &$mpk,
+            &AccessPolicy::parse($eap).unwrap(),
+        )
+        .unwrap();
+
+        let usk = Covercrypt::generate_user_secret_key(
+            &mut rng,
+            &mut $msk,
+            &AccessPolicy::parse($uap).unwrap(),
+        )
+        .unwrap();
+
+        let res = Covercrypt::decaps(&mut rng, &usk, &enc).unwrap();
+
+        assert!(res.is_none());
+    }};
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

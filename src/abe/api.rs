@@ -221,34 +221,10 @@ impl<
 #[cfg(test)]
 mod tests {
     use crate::{
-        AccessPolicy, Covercrypt, QualifiedAttribute, test_utils::cc_keygen,
-        traits::KemAc,
+        Covercrypt, QualifiedAttribute, assert_authorization,
+        assert_unauthorization, test_utils::cc_keygen,
     };
     use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
-
-    macro_rules! assert_authorization {
-        ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
-            let mut rng = CsRng::from_entropy();
-
-            let (key, enc) = Covercrypt::encaps(
-                &mut rng,
-                &$mpk,
-                &AccessPolicy::parse($eap).unwrap(),
-            )
-            .unwrap();
-
-            let usk = Covercrypt::generate_user_secret_key(
-                &mut rng,
-                &mut $msk,
-                &AccessPolicy::parse($uap).unwrap(),
-            )
-            .unwrap();
-
-            let res = Covercrypt::decaps(&mut rng, &usk, &enc).unwrap();
-
-            assert_eq!(Some(key), res);
-        }};
-    }
 
     #[test]
     fn test_cc_kem() {
@@ -291,6 +267,7 @@ mod tests {
         let mpk = Covercrypt::update_msk(&mut msk).unwrap();
 
         assert_authorization!(msk, mpk, "SEC::LOWEST", "SEC::LOW");
+        assert_unauthorization!(msk, mpk, "SEC::LOW", "SEC::LOWEST");
     }
 
     #[cfg(all(
