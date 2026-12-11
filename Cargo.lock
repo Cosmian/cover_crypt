@@ -277,7 +277,7 @@ dependencies = [
 [[package]]
 name = "cosmian_crypto_base"
 version = "3.1.0"
-source = "git+https://github.com/Cosmian/crypto_core?branch=tbz%2Ffix%2Fupgrade-rand-core#f0b25c212ce6f34f2a79d9589595207dbf36a68c"
+source = "git+https://github.com/Cosmian/crypto_core?branch=develop#8713554ae076869f16310d015600f983ee330c50"
 dependencies = [
  "gensym",
  "getrandom",
@@ -290,20 +290,18 @@ dependencies = [
 [[package]]
 name = "cosmian_crypto_core"
 version = "12.0.0"
-source = "git+https://github.com/Cosmian/crypto_core?branch=tbz%2Ffix%2Fupgrade-rand-core#f0b25c212ce6f34f2a79d9589595207dbf36a68c"
+source = "git+https://github.com/Cosmian/crypto_core?branch=develop#8713554ae076869f16310d015600f983ee330c50"
 dependencies = [
  "aead",
  "aes-gcm",
  "cosmian_crypto_base",
- "getrandom",
- "rand_chacha",
  "tiny-keccak",
 ]
 
 [[package]]
 name = "cosmian_libcrux_provider"
 version = "1.0.0"
-source = "git+https://github.com/Cosmian/crypto_core?branch=tbz%2Ffix%2Fupgrade-rand-core#f0b25c212ce6f34f2a79d9589595207dbf36a68c"
+source = "git+https://github.com/Cosmian/crypto_core?branch=develop#8713554ae076869f16310d015600f983ee330c50"
 dependencies = [
  "cosmian_crypto_base",
  "libcrux-ml-kem",
@@ -315,7 +313,7 @@ dependencies = [
 [[package]]
 name = "cosmian_openssl_provider"
 version = "1.0.0"
-source = "git+https://github.com/Cosmian/crypto_core?branch=tbz%2Ffix%2Fupgrade-rand-core#f0b25c212ce6f34f2a79d9589595207dbf36a68c"
+source = "git+https://github.com/Cosmian/crypto_core?branch=develop#8713554ae076869f16310d015600f983ee330c50"
 dependencies = [
  "cosmian_crypto_base",
  "openssl",
@@ -324,7 +322,7 @@ dependencies = [
 [[package]]
 name = "cosmian_rust_curve25519_provider"
 version = "1.0.0"
-source = "git+https://github.com/Cosmian/crypto_core?branch=tbz%2Ffix%2Fupgrade-rand-core#f0b25c212ce6f34f2a79d9589595207dbf36a68c"
+source = "git+https://github.com/Cosmian/crypto_core?branch=develop#8713554ae076869f16310d015600f983ee330c50"
 dependencies = [
  "cosmian_crypto_base",
  "curve25519-dalek",
