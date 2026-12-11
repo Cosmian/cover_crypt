@@ -72,7 +72,8 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
-       { id = "RUSTSEC-2026-0173", reason = "cannot do anything about it"}
+       { id = "RUSTSEC-2026-0173", reason = "cannot do anything about it"},
+       { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 is pinned by cosmian_rust_curve25519_provider; only the nightly-only AVX-512 backend is affected, and this crate builds on stable (rust-toolchain.toml). Remove once the provider moves to curve25519-dalek >= 5.1.0" }
 
   # { id = "RUSTSEC-2023-0071", reason = "rsa" },
   # { id = "RUSTSEC-0000-0000", reason = "you can specify a reason the advisory is ignored" },
