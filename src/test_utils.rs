@@ -1,4 +1,4 @@
-use cosmian_crypto_core::reexport::rand_core::CryptoRngCore;
+use cosmian_crypto_core::reexport::rand_core::CryptoRng;
 
 use crate::{
     Error,
@@ -8,7 +8,7 @@ use crate::{
 
 /// Creates the test access structure.
 pub fn cc_keygen(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     complete: bool,
 ) -> Result<(MasterSecretKey, MasterPublicKey), Error> {
     let (mut msk, _) = Covercrypt::setup(rng)?;
@@ -20,10 +20,10 @@ pub fn cc_keygen(
 #[macro_export]
 macro_rules! assert_authorization {
     ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
-        use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+        use cosmian_crypto_core::CsRng;
         use $crate::{AccessPolicy, Covercrypt, traits::KemAc};
 
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
 
         let (key, enc) = Covercrypt::encaps(
             &mut rng,
@@ -48,10 +48,10 @@ macro_rules! assert_authorization {
 #[macro_export]
 macro_rules! assert_unauthorization {
     ($msk:ident, $mpk:ident, $eap:literal, $uap:literal) => {{
-        use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+        use cosmian_crypto_core::CsRng;
         use $crate::{AccessPolicy, Covercrypt, traits::KemAc};
 
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
 
         let (_, enc) = Covercrypt::encaps(
             &mut rng,
@@ -80,99 +80,98 @@ mod tests {
         AccessPolicy, Covercrypt, HybridizationStatus, QualifiedAttribute,
         encrypted_header::EncryptedHeader, traits::KemAc,
     };
-    use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+    use cosmian_crypto_core::CsRng;
 
     #[test]
-    fn test_add_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, _mpk) = cc_keygen(&mut rng, false)?;
+    fn test_add_attribute() {
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, _mpk) = cc_keygen(&mut rng, false).unwrap();
 
         let mut low_secret_usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("SEC::LOW")?,
-        )?;
+            &AccessPolicy::parse("SEC::LOW").unwrap(),
+        )
+        .unwrap();
 
-        let _ = &mut msk.access_structure.add_attribute(
-            QualifiedAttribute::new("DPT".to_owned(), "Sales".to_owned()),
-            HybridizationStatus::Classic,
-            None,
-        )?;
-        let mpk = Covercrypt::update_msk(&mut msk)?;
+        let _ = &mut msk
+            .access_structure
+            .add_attribute(
+                QualifiedAttribute::new("DPT".to_owned(), "Sales".to_owned()),
+                HybridizationStatus::Classic,
+                None,
+            )
+            .unwrap();
+        let mpk = Covercrypt::update_msk(&mut msk).unwrap();
 
         let (_, encrypted_header) = EncryptedHeader::generate(
             &mut rng,
             &mpk,
-            &AccessPolicy::parse("SEC::LOW && DPT::Sales")?,
+            &AccessPolicy::parse("SEC::LOW && DPT::Sales").unwrap(),
             None,
-            None,
-        )?;
+            b"",
+        )
+        .unwrap();
 
         // User cannot decrypt new message without refreshing its key
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &low_secret_usk, None)
+                .decrypt(&mut rng, &low_secret_usk, b"")
                 .unwrap()
                 .is_none()
         );
 
-        Covercrypt::refresh_usk(
-            &mut rng,
-            &mut msk,
-            &mut low_secret_usk,
-            false,
-        )?;
+        Covercrypt::refresh_usk(&mut rng, &mut msk, &mut low_secret_usk, false)
+            .unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &low_secret_usk, None)
+                .decrypt(&mut rng, &low_secret_usk, b"")
                 .unwrap()
                 .is_none()
         );
-
-        Ok(())
     }
 
     #[test]
-    fn test_delete_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
+    fn test_delete_attribute() {
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
         // New user secret key
         let mut top_secret_fin_usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("SEC::TOP && (DPT::FIN || DPT::HR)")?,
-        )?;
+            &AccessPolicy::parse("SEC::TOP && (DPT::FIN || DPT::HR)").unwrap(),
+        )
+        .unwrap();
 
         // Encrypt
         let (_, encrypted_header) = EncryptedHeader::generate(
             &mut rng,
             &mpk,
-            &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
+            &AccessPolicy::parse("SEC::TOP && DPT::FIN").unwrap(),
             None,
-            None,
-        )?;
+            b"",
+        )
+        .unwrap();
 
         // remove the FIN department
         msk.access_structure
             .del_attribute(&QualifiedAttribute::new(
                 "DPT".to_owned(),
                 "FIN".to_owned(),
-            ))?;
+            ))
+            .unwrap();
 
         // update the master keys
-        let _ = Covercrypt::update_msk(&mut msk)?;
+        let _ = Covercrypt::update_msk(&mut msk).unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
-
-        let _new_decryption_policy =
-            AccessPolicy::parse("SEC::TOP && DPT::HR")?;
 
         // Refreshing the USK removes the keys associated to rights that do not
         // exist anymore in the MSK, even if it is asked to preserve the old
@@ -182,52 +181,54 @@ mod tests {
             &mut msk,
             &mut top_secret_fin_usk,
             true,
-        )?;
+        )
+        .unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_none()
         );
-
-        Ok(())
     }
 
     #[test]
-    fn test_deactivate_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
+    fn test_deactivate_attribute() {
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
         // New user secret key
         let mut top_secret_fin_usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("SEC::TOP && (DPT::FIN || DPT::HR)")?,
-        )?;
+            &AccessPolicy::parse("SEC::TOP && (DPT::FIN || DPT::HR)").unwrap(),
+        )
+        .unwrap();
 
         // Encrypt
         let (_, encrypted_header) = EncryptedHeader::generate(
             &mut rng,
             &mpk,
-            &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
+            &AccessPolicy::parse("SEC::TOP && DPT::FIN").unwrap(),
             None,
-            None,
-        )?;
+            b"",
+        )
+        .unwrap();
 
         // remove the FIN department
         msk.access_structure
             .disable_attribute(&QualifiedAttribute::new(
                 "DPT".to_owned(),
                 "FIN".to_owned(),
-            ))?;
+            ))
+            .unwrap();
 
         // update the master keys
-        let mpk = Covercrypt::update_msk(&mut msk)?;
+        let mpk = Covercrypt::update_msk(&mut msk).unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -237,9 +238,9 @@ mod tests {
             EncryptedHeader::generate(
                 &mut rng,
                 &mpk,
-                &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
+                &AccessPolicy::parse("SEC::TOP && DPT::FIN").unwrap(),
                 None,
-                None
+                b""
             )
             .is_err()
         );
@@ -250,11 +251,12 @@ mod tests {
             &mut msk,
             &mut top_secret_fin_usk,
             true,
-        )?;
+        )
+        .unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -265,51 +267,54 @@ mod tests {
             &mut msk,
             &mut top_secret_fin_usk,
             false,
-        )?;
+        )
+        .unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
-
-        Ok(())
     }
 
     #[test]
-    fn test_rename_attribute() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
+    fn test_rename_attribute() {
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
         // New user secret key
         let mut top_secret_fin_usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
-        )?;
+            &AccessPolicy::parse("SEC::TOP && DPT::FIN").unwrap(),
+        )
+        .unwrap();
 
         // Encrypt
         let (_, encrypted_header) = EncryptedHeader::generate(
             &mut rng,
             &mpk,
-            &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
+            &AccessPolicy::parse("SEC::TOP && DPT::FIN").unwrap(),
             None,
-            None,
-        )?;
+            b"",
+        )
+        .unwrap();
 
         // remove the FIN department
-        msk.access_structure.rename_attribute(
-            &QualifiedAttribute::new("DPT".to_owned(), "FIN".to_owned()),
-            "Finance".to_string(),
-        )?;
+        msk.access_structure
+            .rename_attribute(
+                &QualifiedAttribute::new("DPT".to_owned(), "FIN".to_owned()),
+                "Finance".to_string(),
+            )
+            .unwrap();
 
         // update the master keys
-        let _ = Covercrypt::update_msk(&mut msk)?;
+        let _ = Covercrypt::update_msk(&mut msk).unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
@@ -320,28 +325,28 @@ mod tests {
             &mut msk,
             &mut top_secret_fin_usk,
             false,
-        )?;
+        )
+        .unwrap();
 
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
-
-        Ok(())
     }
 
     #[test]
-    fn encrypt_decrypt_sym_key() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
+    fn encrypt_decrypt_sym_key() {
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
         let (sym_key, encrypted_key) = Covercrypt::encaps(
             &mut rng,
             &mpk,
             &AccessPolicy::parse("DPT::MKG && SEC::TOP").unwrap(),
-        )?;
+        )
+        .unwrap();
 
         // A user secret key with matching access policy is able to open an
         // encapsulation.
@@ -349,8 +354,10 @@ mod tests {
             &mut rng,
             &mut msk,
             &AccessPolicy::parse("(DPT::MKG || DPT::FIN) && SEC::TOP").unwrap(),
-        )?;
-        let recovered_key = Covercrypt::decaps(&mut rng, &usk, &encrypted_key)?;
+        )
+        .unwrap();
+        let recovered_key =
+            Covercrypt::decaps(&mut rng, &usk, &encrypted_key).unwrap();
         assert_eq!(Some(&sym_key), recovered_key.as_ref());
 
         // When left implicit, the bottom element of a hierarchical dimension is
@@ -360,8 +367,10 @@ mod tests {
             &mut rng,
             &mut msk,
             &AccessPolicy::parse("DPT::MKG || DPT::FIN").unwrap(),
-        )?;
-        let recovered_key = Covercrypt::decaps(&mut rng, &usk, &encrypted_key)?;
+        )
+        .unwrap();
+        let recovered_key =
+            Covercrypt::decaps(&mut rng, &usk, &encrypted_key).unwrap();
         assert!(recovered_key.is_none());
 
         // When left implicit, the bottom element of a hierarchical dimension is
@@ -371,66 +380,71 @@ mod tests {
             &mut rng,
             &mpk,
             &AccessPolicy::parse("DPT::MKG").unwrap(),
-        )?;
+        )
+        .unwrap();
 
         let usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
             &AccessPolicy::parse("(DPT::MKG || DPT::FIN) && SEC::TOP").unwrap(),
-        )?;
+        )
+        .unwrap();
 
-        let recovered_key = Covercrypt::decaps(&mut rng, &usk, &encrypted_key)?;
+        let recovered_key =
+            Covercrypt::decaps(&mut rng, &usk, &encrypted_key).unwrap();
         assert_eq!(Some(&sym_key), recovered_key.as_ref());
 
         let usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
             &AccessPolicy::parse("(DPT::MKG || DPT::FIN) && SEC::LOW").unwrap(),
-        )?;
-        let recovered_key = Covercrypt::decaps(&mut rng, &usk, &encrypted_key)?;
+        )
+        .unwrap();
+        let recovered_key =
+            Covercrypt::decaps(&mut rng, &usk, &encrypted_key).unwrap();
         assert_eq!(Some(&sym_key), recovered_key.as_ref());
 
         let usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
             &AccessPolicy::parse("(DPT::MKG || DPT::FIN)").unwrap(),
-        )?;
-        let recovered_key = Covercrypt::decaps(&mut rng, &usk, &encrypted_key)?;
+        )
+        .unwrap();
+        let recovered_key =
+            Covercrypt::decaps(&mut rng, &usk, &encrypted_key).unwrap();
         assert_eq!(Some(&sym_key), recovered_key.as_ref());
-
-        Ok(())
     }
 
     #[test]
-    fn test_single_attribute_in_access_policy() -> Result<(), Error> {
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, _mpk) = cc_keygen(&mut rng, false)?;
+    fn test_single_attribute_in_access_policy() {
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, _mpk) = cc_keygen(&mut rng, false).unwrap();
 
         //
         // New user secret key
         let _user_key = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("SEC::TOP")?,
-        )?;
-
-        Ok(())
+            &AccessPolicy::parse("SEC::TOP").unwrap(),
+        )
+        .unwrap();
     }
 
     #[test]
-    fn test_rotate_then_encrypt() -> Result<(), Error> {
-        let top_secret_ap = &AccessPolicy::parse("SEC::TOP")?;
+    fn test_rotate_then_encrypt() {
+        let top_secret_ap = &AccessPolicy::parse("SEC::TOP").unwrap();
 
-        let mut rng = CsRng::from_entropy();
-        let (mut msk, mpk) = cc_keygen(&mut rng, false)?;
+        let mut rng = CsRng::from_entropy().unwrap();
+        let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
 
         //
         // New user secret key
         let mut top_secret_fin_usk = Covercrypt::generate_user_secret_key(
             &mut rng,
             &mut msk,
-            &AccessPolicy::parse("SEC::TOP && DPT::FIN")?,
-        )?;
+            &AccessPolicy::parse("SEC::TOP && DPT::FIN").unwrap(),
+        )
+        .unwrap();
 
         //
         // Encrypt
@@ -439,11 +453,13 @@ mod tests {
             &mpk,
             &top_secret_ap.clone(),
             None,
-            None,
-        )?;
+            b"",
+        )
+        .unwrap();
 
-        let _plaintext_header =
-            encrypted_header.decrypt(&mut rng, &top_secret_fin_usk, None)?;
+        let _plaintext_header = encrypted_header
+            .decrypt(&mut rng, &top_secret_fin_usk, b"")
+            .unwrap();
 
         assert!(_plaintext_header.is_some());
 
@@ -451,7 +467,7 @@ mod tests {
         // Rotate argument (must update master keys)
         let rekey_ap =
             AccessPolicy::Term(QualifiedAttribute::from(("SEC", "TOP")));
-        let mpk = Covercrypt::rekey(&mut msk, &rekey_ap)?;
+        let mpk = Covercrypt::rekey(&mut msk, &rekey_ap).unwrap();
 
         //
         // Encrypt with new attribute
@@ -460,13 +476,14 @@ mod tests {
             &mpk,
             &top_secret_ap.clone(),
             None,
-            None,
-        )?;
+            b"",
+        )
+        .unwrap();
 
         // Decryption fails without refreshing the user key
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_none()
         );
@@ -476,22 +493,21 @@ mod tests {
             &mut msk,
             &mut top_secret_fin_usk,
             false,
-        )?;
+        )
+        .unwrap();
 
         // The refreshed key can decrypt the header
         assert!(
             encrypted_header
-                .decrypt(&mut rng, &top_secret_fin_usk, None)
+                .decrypt(&mut rng, &top_secret_fin_usk, b"")
                 .unwrap()
                 .is_some()
         );
-
-        Ok(())
     }
 
     #[test]
     fn test_broadcast() {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let ap = AccessPolicy::parse("*").unwrap();
         let (mut msk, mpk) = Covercrypt::setup(&mut rng).unwrap();
         let usk = Covercrypt::generate_user_secret_key(&mut rng, &mut msk, &ap)

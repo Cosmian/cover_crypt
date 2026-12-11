@@ -3,14 +3,12 @@ use cosmian_cover_crypt::{
     XEnc, api::Covercrypt, omega_size, traits::KemAc,
 };
 use cosmian_crypto_core::{
-    CsRng,
-    bytes_ser_de::Serializable,
-    reexport::rand_core::{CryptoRngCore, SeedableRng},
+    CsRng, bytes_ser_de::Serializable, reexport::rand_core::CryptoRng,
 };
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 
 fn cc_keygen(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     complete: bool,
 ) -> Result<(MasterSecretKey, MasterPublicKey), Error> {
     let (mut msk, _) =
@@ -121,7 +119,7 @@ macro_rules! gen_usk {
 }
 
 fn bench_serialization(c: &mut Criterion) {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (msk, mpk) = cc_keygen(&mut rng, true).unwrap();
 
     {
@@ -169,7 +167,7 @@ fn bench_serialization(c: &mut Criterion) {
     }
 
     {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let mut group = c.benchmark_group("Hybridized encapsulation");
         for (enc_ap, cnt_enc) in H_ENC_APS {
             let (_, enc) = gen_enc!(rng, mpk, enc_ap, cnt_enc);
@@ -199,7 +197,7 @@ fn bench_serialization(c: &mut Criterion) {
 }
 
 fn bench_usk_keygen(c: &mut Criterion) {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (msk, _) = cc_keygen(&mut rng, true).unwrap();
 
     {
@@ -226,7 +224,7 @@ fn bench_usk_keygen(c: &mut Criterion) {
 }
 
 fn bench_pre_quantum_encapsulation(c: &mut Criterion) {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (_, mpk) = cc_keygen(&mut rng, true).unwrap();
 
     {
@@ -242,7 +240,7 @@ fn bench_pre_quantum_encapsulation(c: &mut Criterion) {
 }
 
 fn bench_pre_quantum_decapsulation(c: &mut Criterion) {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (mut msk, mpk) = cc_keygen(&mut rng, true).unwrap();
 
     {
@@ -264,7 +262,7 @@ fn bench_pre_quantum_decapsulation(c: &mut Criterion) {
                     |b| {
                         b.iter_batched(
                             || {
-                                let mut rng = CsRng::from_entropy();
+                                let mut rng = CsRng::from_entropy().unwrap();
 
                                 (
                                     Covercrypt::generate_user_secret_key(
@@ -290,7 +288,7 @@ fn bench_pre_quantum_decapsulation(c: &mut Criterion) {
 }
 
 fn bench_hybridized_encapsulation(c: &mut Criterion) {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (_, mpk) = cc_keygen(&mut rng, true).unwrap();
 
     {
@@ -306,7 +304,7 @@ fn bench_hybridized_encapsulation(c: &mut Criterion) {
 }
 
 fn bench_hybridized_decapsulation(c: &mut Criterion) {
-    let mut rng = CsRng::from_entropy();
+    let mut rng = CsRng::from_entropy().unwrap();
     let (mut msk, mpk) = cc_keygen(&mut rng, true).unwrap();
 
     {
@@ -330,7 +328,7 @@ fn bench_hybridized_decapsulation(c: &mut Criterion) {
                     |b| {
                         b.iter_batched(
                             || {
-                                let mut rng = CsRng::from_entropy();
+                                let mut rng = CsRng::from_entropy().unwrap();
                                 (
                                     Covercrypt::generate_user_secret_key(
                                         &mut rng, &mut msk, &uap,

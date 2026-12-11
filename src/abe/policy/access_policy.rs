@@ -16,10 +16,9 @@ use pest::{
     iterators::{Pair, Pairs},
 };
 use pest_derive::Parser;
-use serde::{Deserialize, Serialize};
 use std::{
     borrow::Borrow,
-    fmt::Debug,
+    fmt::{Debug, Display},
     num::ParseIntError,
     ops::{BitAnd, BitOr, Deref},
 };
@@ -304,11 +303,14 @@ fn validate_name(name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-#[derive(
-    Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize,
-)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
 pub struct Name(String);
+
+impl Display for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
 
 impl Deref for Name {
     type Target = str;

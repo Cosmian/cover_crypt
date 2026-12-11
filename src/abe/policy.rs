@@ -20,35 +20,3 @@ pub use rights::Right;
 
 #[cfg(any(test, feature = "test-utils"))]
 pub use tests::gen_structure;
-
-use crate::Error;
-use cosmian_crypto_core::bytes_ser_de::{
-    Deserializer, Serializable, Serializer,
-};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Version {
-    V1,
-}
-
-impl Serializable for Version {
-    type Error = Error;
-
-    fn length(&self) -> usize {
-        1
-    }
-
-    fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-        match self {
-            Version::V1 => Ok(ser.write(&1usize)?),
-        }
-    }
-
-    fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-        let version = de.read::<usize>()?;
-        match version {
-            1 => Ok(Self::V1),
-            n => Err(Error::ConversionFailed(format!("invalid version: {n}"))),
-        }
-    }
-}

@@ -1,6 +1,7 @@
 [package]
 name = "cosmian_cover_crypt"
 version = "16.0.1"
+rust-version = "1.100"
 authors = [
   "Théophile Brezot <theophile.brezot@cosmian.com>",
   "Bruno Grieder <bruno.grieder@cosmian.com>",
@@ -47,15 +48,13 @@ test-utils = ["cosmian_openssl_provider"]
 generic-kem = ["cosmian_openssl_provider"]
 
 [dependencies]
-cosmian_crypto_core = { git = "https://github.com/Cosmian/crypto_core", branch = "develop", default-features = false, features = ["aes", "ser", "sha3"]}
+cosmian_crypto_core = { git = "https://github.com/Cosmian/crypto_core", branch = "develop", default-features = false, features = ["aes", "sha3"]}
 cosmian_openssl_provider = { git = "https://github.com/Cosmian/crypto_core", branch = "develop", optional = true }
 cosmian_rust_curve25519_provider = { git = "https://github.com/Cosmian/crypto_core", branch = "develop" , optional = true }
 cosmian_libcrux_provider = { git = "https://github.com/Cosmian/crypto_core", branch = "develop" }
-ml-kem = { version = "0.2", features = ["zeroize", "deterministic"] }
+ml-kem = { version = "0.3", features = ["zeroize"] }
 pest = "2.9.4"
 pest_derive = "2.9.4"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["preserve_order"] }
 zeroize = "1.8"
 
 [dev-dependencies]

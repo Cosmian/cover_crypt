@@ -2,7 +2,7 @@ use crate::{
     Error,
     abe::policy::{
         AccessPolicy, Attribute, BROADCAST, Dimension, EncryptionStatus,
-        QualifiedAttribute, Right, Version, access_policy::Name,
+        QualifiedAttribute, Right, access_policy::Name,
         attribute::HybridizationStatus,
     },
     data_struct::Dict,
@@ -10,21 +10,55 @@ use crate::{
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    fmt::Display,
 };
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct AccessStructure {
-    version: Version,
-    dimensions: BTreeMap<Name, Dimension>,
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct AccessStructure(BTreeMap<Name, Dimension>);
+
+impl Display for AccessStructure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = self
+            .0
+            .iter()
+            .map(|(name, dimension)| {
+                dimension
+                    .get_attributes_name()
+                    .map(|name| {
+                        dimension.get_attribute(name).map(|attr| {
+                            format!(
+                                "\t\t{}: ({:?}, {:?})",
+                                name,
+                                attr.security_mode,
+                                attr.encryption_status
+                            )
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| std::fmt::Error)
+                    .map(|v| {
+                        format!(
+                            "\t{}: {} {{\n{}\n\t}}",
+                            name,
+                            if dimension.is_hierarchical() {
+                                "Hierarchy"
+                            } else {
+                                "Anarchy"
+                            },
+                            v.join(",\n")
+                        )
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",\n");
+        write!(f, "{{\n{}\n}}", s)
+    }
 }
 
 impl AccessStructure {
     /// Return a new empty access structure.
     pub fn new() -> Self {
-        Self {
-            version: Version::V1,
-            dimensions: BTreeMap::new(),
-        }
+        Self(BTreeMap::new())
     }
 
     /// Generate the set of USK rights described by the given access policy.
@@ -52,7 +86,7 @@ impl AccessStructure {
     /// semantic space of the new dimension.
     pub fn add_anarchy(&mut self, dimension: String) -> Result<(), Error> {
         let name = Name::try_from(dimension)?;
-        match self.dimensions.entry(name) {
+        match self.0.entry(name) {
             Entry::Occupied(e) => {
                 Err(Error::ExistingDimension(e.key().to_string()))
             }
@@ -72,7 +106,7 @@ impl AccessStructure {
     /// semantic space of the new dimension.
     pub fn add_hierarchy(&mut self, dimension: String) -> Result<(), Error> {
         let name = Name::try_from(dimension)?;
-        match self.dimensions.entry(name) {
+        match self.0.entry(name) {
             Entry::Occupied(e) => {
                 Err(Error::ExistingDimension(e.key().to_string()))
             }
@@ -91,7 +125,7 @@ impl AccessStructure {
     /// Refreshed keys loose the ability to decrypt for an access policy
     /// belonging to the semantic space of the removed dimension.
     pub fn del_dimension(&mut self, name: &str) -> Result<(), Error> {
-        self.dimensions
+        self.0
             .remove(name)
             .map(|_| ())
             .ok_or(Error::DimensionNotFound(name.to_string()))
@@ -119,13 +153,9 @@ impl AccessStructure {
         security_mode: HybridizationStatus,
         after: Option<&str>,
     ) -> Result<(), Error> {
-        let cnt = self
-            .dimensions
-            .values()
-            .map(Dimension::nb_attributes)
-            .sum::<usize>();
+        let cnt = self.0.values().map(Dimension::nb_attributes).sum::<usize>();
 
-        self.dimensions
+        self.0
             .get_mut(&*attribute.dimension)
             .ok_or_else(|| {
                 Error::DimensionNotFound(attribute.dimension.to_string())
@@ -140,13 +170,13 @@ impl AccessStructure {
     /// Requires USK refresh
     /// ====================
     ///
-    /// Only refreshed keys loose the ability to decrypt for an access policy belonging to the
-    /// semantic space of this attribute.
+    /// Only refreshed keys loose the ability to decrypt for an access policy
+    /// belonging to the semantic space of this attribute.
     pub fn del_attribute(
         &mut self,
         attr: &QualifiedAttribute,
     ) -> Result<(), Error> {
-        if let Some(dim) = self.dimensions.get_mut(&*attr.dimension) {
+        if let Some(dim) = self.0.get_mut(&*attr.dimension) {
             dim.remove_attribute(&attr.attribute)
         } else {
             Err(Error::DimensionNotFound(attr.dimension.to_string()))
@@ -159,7 +189,7 @@ impl AccessStructure {
         attribute: &QualifiedAttribute,
         new_name: String,
     ) -> Result<(), Error> {
-        match self.dimensions.get_mut(&*attribute.dimension) {
+        match self.0.get_mut(&*attribute.dimension) {
             Some(d) => d.rename_attribute(&attribute.attribute, new_name),
             None => {
                 Err(Error::DimensionNotFound(attribute.dimension.to_string()))
@@ -169,14 +199,14 @@ impl AccessStructure {
 
     /// Lists name of the dimensions hold by this access structure.
     pub fn dimensions(&self) -> impl Iterator<Item = &str> {
-        self.dimensions.keys().map(Borrow::borrow)
+        self.0.keys().map(Borrow::borrow)
     }
 
     /// Returns the dimension with the given name from this access structure.
     ///
     /// Fails if there is no such dimension.
     pub fn get_dimension(&self, name: &str) -> Result<&Dimension, Error> {
-        self.dimensions
+        self.0
             .get(name)
             .ok_or_else(|| Error::DimensionNotFound(name.to_string()))
     }
@@ -185,7 +215,7 @@ impl AccessStructure {
     pub fn attributes(
         &'_ self,
     ) -> impl '_ + Iterator<Item = QualifiedAttribute> {
-        self.dimensions.iter().flat_map(|(dimension, d)| {
+        self.0.iter().flat_map(|(dimension, d)| {
             d.get_attributes_name().map(move |attribute| {
                 QualifiedAttribute::new(
                     dimension.to_string(),
@@ -215,7 +245,7 @@ impl AccessStructure {
         &mut self,
         attr: &QualifiedAttribute,
     ) -> Result<(), Error> {
-        match self.dimensions.get_mut(&*attr.dimension) {
+        match self.0.get_mut(&*attr.dimension) {
             Some(d) => d.disable_attribute(&attr.attribute),
             None => Err(Error::DimensionNotFound(attr.dimension.to_string())),
         }
@@ -227,7 +257,7 @@ impl AccessStructure {
         &self,
     ) -> Result<BTreeMap<Right, (HybridizationStatus, EncryptionStatus)>, Error>
     {
-        let universe = self.dimensions.iter().collect::<Vec<_>>();
+        let universe = self.0.iter().collect::<Vec<_>>();
         combine(universe.into_iter().map(|(_, dimension)| dimension))
             .into_iter()
             .map(|(ids, mode, status)| {
@@ -362,15 +392,6 @@ pub fn omega_size(access_structure: &AccessStructure) -> Result<usize, Error> {
     access_structure.omega().map(|o| o.len())
 }
 
-impl Default for AccessStructure {
-    fn default() -> Self {
-        Self {
-            version: Version::V1,
-            dimensions: BTreeMap::new(),
-        }
-    }
-}
-
 mod serialization {
 
     use super::*;
@@ -382,18 +403,15 @@ mod serialization {
         type Error = Error;
 
         fn length(&self) -> usize {
-            self.version.length() + self.dimensions.length()
+            self.0.length()
         }
 
         fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-            Ok(self.version.write(ser)? + self.dimensions.write(ser)?)
+            Ok(self.0.write(ser)?)
         }
 
         fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-            Ok(Self {
-                version: de.read()?,
-                dimensions: de.read()?,
-            })
+            Ok(Self(de.read()?))
         }
     }
 
@@ -406,9 +424,10 @@ mod serialization {
         gen_structure(&mut structure, false).unwrap();
         test_serialization(&structure).unwrap();
 
-        let bytes_1 = structure.serialize().unwrap().to_vec();
-        let structure_2 = AccessStructure::deserialize(&bytes_1).unwrap();
-        let bytes_2 = structure_2.serialize().unwrap().to_vec();
+        let bytes_1 = Serializable::serialize(&structure).unwrap().to_vec();
+        let structure_2 =
+            <AccessStructure as Serializable>::deserialize(&bytes_1).unwrap();
+        let bytes_2 = Serializable::serialize(&structure_2).unwrap().to_vec();
         assert_eq!(bytes_1, bytes_2);
     }
 }
@@ -419,15 +438,39 @@ mod tests {
     use crate::abe::gen_structure;
 
     #[test]
+    fn test_display() {
+        let mut structure = AccessStructure::new();
+        gen_structure(&mut structure, false).unwrap();
+        assert_eq!(
+            "\
+{
+	DPT: Anarchy {
+		DEV: (Classic, EncryptDecrypt),
+		FIN: (Classic, EncryptDecrypt),
+		HR: (Classic, EncryptDecrypt),
+		MKG: (Classic, EncryptDecrypt),
+		RD: (Classic, EncryptDecrypt)
+	},
+	SEC: Hierarchy {
+		LOW: (Classic, EncryptDecrypt),
+		MED: (PostQuantum, EncryptDecrypt),
+		TOP: (Hybridized, EncryptDecrypt)
+	}
+}",
+            structure.to_string()
+        );
+    }
+
+    #[test]
     fn test_combine() {
         let mut structure = AccessStructure::new();
         gen_structure(&mut structure, false).unwrap();
 
         // There should be `Prod_dim(|dim| + 1)` rights.
         assert_eq!(
-            combine(structure.dimensions.values()).len(),
+            combine(structure.0.values()).len(),
             structure
-                .dimensions
+                .0
                 .values()
                 .map(|d| d.attributes().count() + 1)
                 .product::<usize>()
@@ -454,9 +497,9 @@ mod tests {
 
         // There should be `Prod_dim(|dim| + 1)` rights.
         assert_eq!(
-            combine(structure.dimensions.values()).len(),
+            combine(structure.0.values()).len(),
             structure
-                .dimensions
+                .0
                 .values()
                 .map(|dim| dim.attributes().count() + 1)
                 .product::<usize>()

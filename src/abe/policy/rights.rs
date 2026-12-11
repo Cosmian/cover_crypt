@@ -66,13 +66,13 @@ impl Serializable for Right {
 #[cfg(test)]
 mod tests {
     use cosmian_crypto_core::{
-        bytes_ser_de::Deserializer, reexport::rand_core::CryptoRngCore,
+        bytes_ser_de::Deserializer, reexport::rand_core::CryptoRng,
     };
 
     use super::*;
 
     impl Right {
-        pub fn random(rng: &mut impl CryptoRngCore) -> Self {
+        pub fn random(rng: &mut impl CryptoRng) -> Self {
             let mut r = Self(vec![0; 16]);
             rng.fill_bytes(&mut r.0);
             r

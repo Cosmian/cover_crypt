@@ -15,7 +15,7 @@ use crate::{
 };
 use cosmian_crypto_core::{
     Secret,
-    reexport::rand_core::CryptoRngCore,
+    reexport::rand_core::CryptoRng,
     traits::{AE, KDF},
 };
 
@@ -28,7 +28,7 @@ impl Covercrypt {
     /// Generates a MSK and a MPK only holing broadcasting keys, and with a
     /// tracing level of [`MIN_TRACING_LEVEL`](core::MIN_TRACING_LEVEL).
     pub fn setup(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
     ) -> Result<(MasterSecretKey, MasterPublicKey), Error> {
         let mut msk = setup(MIN_TRACING_LEVEL, rng)?;
         let rights = msk.access_structure.omega()?;
@@ -107,7 +107,7 @@ impl Covercrypt {
     /// complementary space of its access policy.
     // TODO document error cases.
     pub fn generate_user_secret_key(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         msk: &mut MasterSecretKey,
         ap: &AccessPolicy,
     ) -> Result<UserSecretKey, Error> {
@@ -127,7 +127,7 @@ impl Covercrypt {
     /// Updates the tracing level to match the one of the MSK if needed.
     // TODO document error cases.
     pub fn refresh_usk(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         msk: &mut MasterSecretKey,
         usk: &mut UserSecretKey,
         keep_old_secrets: bool,
@@ -138,7 +138,7 @@ impl Covercrypt {
     /// Returns a new encapsulation with the same rights as the one given, along
     /// with a freshly generated shared secret.
     pub fn recaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         msk: &MasterSecretKey,
         mpk: &MasterPublicKey,
         encapsulation: &XEnc,
@@ -155,7 +155,7 @@ impl KemAc<SHARED_SECRET_LENGTH> for Covercrypt {
     type Error = Error;
 
     fn encaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         ek: &Self::EncapsulationKey,
         ap: &AccessPolicy,
     ) -> Result<(Secret<SHARED_SECRET_LENGTH>, Self::Encapsulation), Self::Error>
@@ -164,7 +164,7 @@ impl KemAc<SHARED_SECRET_LENGTH> for Covercrypt {
     }
 
     fn decaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         dk: &Self::DecapsulationKey,
         enc: &Self::Encapsulation,
     ) -> Result<Option<Secret<SHARED_SECRET_LENGTH>>, Error> {
@@ -186,7 +186,7 @@ impl<
     type Error = Error;
 
     fn encrypt(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         mpk: &Self::EncryptionKey,
         ap: &AccessPolicy,
         ptx: &[u8],
@@ -202,7 +202,7 @@ impl<
     }
 
     fn decrypt(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         usk: &Self::DecryptionKey,
         ctx: &Self::Ciphertext,
     ) -> Result<Option<E::Plaintext>, Self::Error> {
@@ -224,11 +224,11 @@ mod tests {
         Covercrypt, QualifiedAttribute, assert_authorization,
         assert_unauthorization, test_utils::cc_keygen,
     };
-    use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+    use cosmian_crypto_core::CsRng;
 
     #[test]
     fn test_cc_kem() {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
         let (mut msk, mpk) = cc_keygen(&mut rng, true).unwrap();
 
         assert_authorization!(msk, mpk, "*", "*");
