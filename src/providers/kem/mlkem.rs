@@ -10,7 +10,7 @@ use cosmian_crypto_core::{
     traits::{KEM, SeedableKEM},
 };
 use ml_kem::{
-    FromSeed, Kem, KeyExport,
+    FromSeed, Kem, KeyExport, KeyInit,
     array::Array,
     kem::{Decapsulate, Encapsulate},
 };
@@ -90,10 +90,11 @@ macro_rules! make_mlkem {
             }
 
             fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-                let bytes = Array::from(de.read_array::<$dk_len>()?);
-                let dk = <<ml_kem::$base as Kem>::DecapsulationKey>::from_seed(
-                    bytes,
+                let mut bytes = de.read_array::<$dk_len>()?;
+                let dk = <<ml_kem::$base as Kem>::DecapsulationKey>::new(
+                    Array::cast_from_core(&bytes),
                 );
+                bytes.zeroize();
                 Ok(Self(Box::new(dk)))
             }
         }
