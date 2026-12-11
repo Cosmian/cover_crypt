@@ -1,0 +1,30 @@
+---
+name: Prepare a CoverCrypt release
+
+on:
+  workflow_dispatch:
+    inputs:
+      old-version:
+        description: Current crate version
+        required: true
+        type: string
+      version:
+        description: Release version
+        required: true
+        type: string
+
+jobs:
+  release:
+    permissions:
+      contents: read
+    uses: Cosmian/reusable_workflows/.github/workflows/release.yml@160d261a163943a8e7d8b8a5a8b51f9acf1cea64
+    with:
+      old-version: ${{ inputs.old-version }}
+      version: ${{ inputs.version }}
+      already-prepared: ${{ inputs.old-version == inputs.version }}
+      tag-prefix: v
+      allowed-paths: |
+        Cargo.toml
+        Cargo.lock
+    secrets:
+      token: ${{ secrets.RELEASE_TOKEN }}

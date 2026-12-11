@@ -19,6 +19,7 @@ policies over these attributes.
   * [Secret key decapsulation](#secret-key-decapsulation)
 - [Benchmarks](#benchmarks)
 - [Documentation](#documentation)
+- [Releasing](#releasing)
 
 <!-- tocstop -->
 
@@ -244,3 +245,18 @@ A formal description and proof of the CoverCrypt scheme is given in [this paper]
 It also contains an interesting discussion about the implementation.
 
 The developer documentation can be found on [doc.rs](https://docs.rs/cosmian_cover_crypt/latest/cosmian_cover_crypt/index.html)
+
+## Releasing
+
+Publish the required CryptoCore crates and providers before releasing CoverCrypt.
+Prepare the release notes in `CHANGELOG.md`, then run **Prepare a CoverCrypt
+release** with the current and new versions. The workflow checks the version,
+tests the crate, and checks publication against crates.io before creating the
+tag. It requires `RELEASE_TOKEN` with permission to push the protected branches
+and trigger tag workflows; the existing publication workflow also needs
+`CRATES_IO`.
+
+The workflow must exist on the default branch (`main`) before GitHub offers
+manual dispatch. Merge the integration into `develop`, then synchronize it into
+`main` before the first release. If finalization fails after creating a release
+branch, inspect and recover that branch before retrying.
