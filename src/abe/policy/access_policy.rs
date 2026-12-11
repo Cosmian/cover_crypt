@@ -4,11 +4,21 @@
 //! defined as a combination of a dimension name and a component name (belonging
 //! to the named dimension).
 
-use crate::{Error, abe::policy::QualifiedAttribute};
-use cosmian_crypto_core::bytes_ser_de::Serializable;
-use pest::iterators::{Pair, Pairs};
+use crate::{
+    Error,
+    abe::policy::{QualifiedAttribute, attribute::Version},
+};
+use cosmian_crypto_core::bytes_ser_de::{
+    Deserializer, Serializable, Serializer,
+};
+use pest::{
+    Parser,
+    iterators::{Pair, Pairs},
+};
 use pest_derive::Parser;
+use serde::{Deserialize, Serialize};
 use std::{
+    borrow::Borrow,
     fmt::Debug,
     num::ParseIntError,
     ops::{BitAnd, BitOr, Deref},
@@ -17,7 +27,7 @@ use std::{
 #[allow(dead_code)]
 #[derive(Parser)]
 #[grammar = "abe/policy/access_policy.pest"]
-pub struct AccessPolicyParser;
+pub(crate) struct AccessPolicyParser;
 
 /// An access policy is a boolean expression of qualified attributes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,9 +68,6 @@ impl AccessPolicy {
     ///
     /// - "DPT::MKG DPT::FIN"
     pub fn parse(ap: &str) -> Result<Self, Error> {
-        use crate::abe::policy::attribute::Version;
-        use pest::Parser;
-
         enum Operator {
             Conj,
             Disj,
@@ -272,6 +279,83 @@ impl BitOr for AccessPolicy {
     }
 }
 
+pub const BROADCAST: &str = "*";
+
+fn validate_name(name: &str) -> Result<(), Error> {
+    if name == BROADCAST {
+        return Err(Error::InvalidName(
+            "broadcast '*' is not a valid name".to_owned(),
+        ));
+    }
+
+    let ident = AccessPolicyParser::parse(Rule::ident, name)
+        .map_err(|_| Error::InvalidName(name.to_owned()))?
+        .next()
+        .ok_or_else(|| Error::InvalidName(name.to_owned()))?;
+
+    if name != ident.as_span().as_str() {
+        return Err(Error::InvalidName(format!(
+            "failed to match a valid token in '{}' after '{}'",
+            name.to_owned(),
+            ident.as_span().as_str()
+        )));
+    }
+
+    Ok(())
+}
+
+#[derive(
+    Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize,
+)]
+#[serde(try_from = "String", into = "String")]
+pub struct Name(String);
+
+impl Deref for Name {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Borrow<str> for Name {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<Name> for String {
+    fn from(name: Name) -> Self {
+        name.0
+    }
+}
+
+impl TryFrom<String> for Name {
+    type Error = Error;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        validate_name(&name).map(|_| Self(name))
+    }
+}
+
+impl Serializable for Name {
+    type Error = Error;
+
+    fn length(&self) -> usize {
+        self.0.length()
+    }
+
+    fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
+        ser.write(&self.0).map_err(Error::from)
+    }
+
+    fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
+        de.read::<String>()
+            .map_err(Error::from)
+            .and_then(Self::try_from)
+    }
+}
+
 impl Serializable for AccessPolicy {
     type Error = Error;
 
@@ -290,10 +374,7 @@ impl Serializable for AccessPolicy {
         }
     }
 
-    fn write(
-        &self,
-        ser: &mut cosmian_crypto_core::bytes_ser_de::Serializer,
-    ) -> Result<usize, Self::Error> {
+    fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
         match self {
             AccessPolicy::Broadcast => ser.write(&0_u64).map_err(Error::from),
             AccessPolicy::Term(qualified_attribute) => {
@@ -310,9 +391,7 @@ impl Serializable for AccessPolicy {
         }
     }
 
-    fn read(
-        de: &mut cosmian_crypto_core::bytes_ser_de::Deserializer,
-    ) -> Result<Self, Self::Error> {
+    fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
         match de.read::<u64>()? {
             0 => Ok(Self::Broadcast),
             1 => Ok(Self::Term(de.read()?)),
@@ -333,11 +412,24 @@ impl Serializable for AccessPolicy {
 
 #[cfg(test)]
 mod tests {
+    use super::{AccessPolicy, validate_name};
+    use crate::{
+        QualifiedAttribute,
+        abe::policy::{Name, attribute::Version},
+    };
     use cosmian_crypto_core::bytes_ser_de::test_serialization;
 
-    use crate::{QualifiedAttribute, abe::policy::attribute::Version};
+    #[test]
+    fn test_names() {
+        assert!(validate_name("A-1").is_ok());
+        assert!(validate_name("AB-1b-1-1-1").is_ok());
+        assert!(validate_name("A----1").is_err());
+        assert!(validate_name("1-A").is_err());
+        assert!(validate_name("*").is_err());
 
-    use super::AccessPolicy;
+        assert!(Name::try_from("D-1".to_string()).is_ok());
+        assert!(Name::try_from("D 1".to_string()).is_err());
+    }
 
     #[test]
     fn test_access_policy_parsing() {
@@ -350,20 +442,34 @@ mod tests {
         assert_eq!(ap, AccessPolicy::Broadcast);
 
         let ap = AccessPolicy::parse("(D1::A)").unwrap();
-        assert_eq!(ap, AccessPolicy::Term(QualifiedAttribute::new("D1", "A")));
+        assert_eq!(
+            ap,
+            AccessPolicy::Term(QualifiedAttribute::new(
+                "D1".to_owned(),
+                "A".to_owned()
+            ))
+        );
 
         let ap = AccessPolicy::parse("(D1::*)").unwrap();
-        assert_eq!(ap, AccessPolicy::Term(QualifiedAttribute::new("D1", "*")));
+        assert_eq!(
+            ap,
+            AccessPolicy::Term(QualifiedAttribute::new(
+                "D1".to_owned(),
+                "*".to_owned()
+            ))
+        );
 
         let ap = AccessPolicy::parse("D1::A && (D2::B)").unwrap();
         assert_eq!(
             ap,
             AccessPolicy::Conjunction(
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D1", "A"
+                    "D1".to_owned(),
+                    "A".to_owned()
                 ),)),
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D2", "B"
+                    "D2".to_owned(),
+                    "B".to_owned()
                 ),))
             ),
         );
@@ -374,14 +480,17 @@ mod tests {
             AccessPolicy::Conjunction(
                 Box::new(AccessPolicy::Conjunction(
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D1", "A"
+                        "D1".to_owned(),
+                        "A".to_owned()
                     ),)),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "B"
+                        "D2".to_owned(),
+                        "B".to_owned()
                     ),))
                 )),
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D3", "C"
+                    "D3".to_owned(),
+                    "C".to_owned()
                 ),))
             ),
         );
@@ -393,14 +502,17 @@ mod tests {
             ap,
             AccessPolicy::Conjunction(
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D1", "A"
+                    "D1".to_owned(),
+                    "A".to_owned()
                 ),)),
                 Box::new(AccessPolicy::Conjunction(
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "A"
+                        "D2".to_owned(),
+                        "A".to_owned()
                     ),)),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "B"
+                        "D2".to_owned(),
+                        "B".to_owned()
                     ),)),
                 )),
             )
@@ -414,14 +526,17 @@ mod tests {
             AccessPolicy::Disjunction(
                 Box::new(AccessPolicy::Conjunction(
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D1", "A"
+                        "D1".to_owned(),
+                        "A".to_owned()
                     ),)),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "A"
+                        "D2".to_owned(),
+                        "A".to_owned()
                     ),)),
                 )),
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D2", "B"
+                    "D2".to_owned(),
+                    "B".to_owned()
                 ),)),
             )
         );
@@ -433,14 +548,17 @@ mod tests {
             ap,
             AccessPolicy::Disjunction(
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D1", "A"
+                    "D1".to_owned(),
+                    "A".to_owned()
                 ),)),
                 Box::new(AccessPolicy::Conjunction(
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "A"
+                        "D2".to_owned(),
+                        "A".to_owned()
                     ),)),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "B"
+                        "D2".to_owned(),
+                        "B".to_owned()
                     ),)),
                 ))
             )
@@ -453,14 +571,17 @@ mod tests {
             ap,
             AccessPolicy::Conjunction(
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D1", "A"
+                    "D1".to_owned(),
+                    "A".to_owned()
                 ),)),
                 Box::new(AccessPolicy::Disjunction(
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "A"
+                        "D2".to_owned(),
+                        "A".to_owned()
                     ),)),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "B"
+                        "D2".to_owned(),
+                        "B".to_owned()
                     )))
                 ),)
             )
@@ -473,14 +594,17 @@ mod tests {
             AccessPolicy::Disjunction(
                 Box::new(AccessPolicy::Conjunction(
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D1", "A"
+                        "D1".to_owned(),
+                        "A".to_owned()
                     ),)),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D2", "A"
+                        "D2".to_owned(),
+                        "A".to_owned()
                     ),))
                 )),
                 Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                    "D2", "B"
+                    "D2".to_owned(),
+                    "B".to_owned()
                 ),)),
             )
         );
@@ -504,7 +628,8 @@ mod tests {
                         version: Some(Version::Tag("version-1".to_string()))
                     })),
                     Box::new(AccessPolicy::Term(QualifiedAttribute::new(
-                        "D-2", "B"
+                        "D-2".to_owned(),
+                        "B".to_owned()
                     )))
                 ),)
             )
@@ -514,10 +639,12 @@ mod tests {
         // These are invalid access policies.
         //
 
+        assert!(AccessPolicy::parse("*::A").is_err());
         assert!(AccessPolicy::parse("").is_err());
         assert!(AccessPolicy::parse("()").is_err());
         assert!(AccessPolicy::parse("D1").is_err());
         assert!(AccessPolicy::parse("D1::A || ").is_err());
+        assert!(AccessPolicy::parse("D - 1::A").is_err());
         assert!(AccessPolicy::parse("D1::A && ").is_err());
         assert!(AccessPolicy::parse("D1::A (&& D2::A || D2::B)").is_err());
         assert!(AccessPolicy::parse("|| D2::B").is_err());
