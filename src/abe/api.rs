@@ -34,9 +34,11 @@ impl Covercrypt {
     /// Edits the access structure hold by the given MSK.
     pub fn edit_msk(
         msk: &mut MasterSecretKey,
-        edit: impl FnOnce(&mut AccessStructure) -> Result<(), Error>,
+        edit: impl FnOnce(AccessStructure) -> Result<AccessStructure, Error>,
     ) -> Result<(), Error> {
-        edit(&mut msk.access_structure)?;
+        // Clone the AS to roll-back upon early termination.
+        // TODO: consider using a persistent datastructure instead.
+        msk.access_structure = edit(msk.access_structure.clone())?;
         update_msk(msk, msk.access_structure.omega()?)
     }
 
@@ -228,7 +230,7 @@ mod tests {
         SEC::*"
         );
 
-        Covercrypt::edit_msk(&mut msk, |access_structure| {
+        Covercrypt::edit_msk(&mut msk, |mut access_structure| {
             access_structure.add_attribute(
                 QualifiedAttribute::new(
                     "SEC".to_string(),
@@ -236,7 +238,8 @@ mod tests {
                 ),
                 crate::HybridizationStatus::Classic,
                 None,
-            )
+            )?;
+            Ok(access_structure)
         })
         .unwrap();
 

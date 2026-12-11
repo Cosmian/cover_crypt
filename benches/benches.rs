@@ -15,11 +15,12 @@ fn cc_keygen(
         cosmian_cover_crypt::test_utils::cc_keygen(rng, complete)?;
     // Remove the `SEC::MED` attribute to keep using the same access policy as
     // before.
-    Covercrypt::edit_msk(&mut msk, |access_structure| {
+    Covercrypt::edit_msk(&mut msk, |mut access_structure| {
         access_structure.del_attribute(&QualifiedAttribute::new(
             "SEC".to_owned(),
             "MED".to_owned(),
-        ))
+        ))?;
+        Ok(access_structure)
     })?;
     let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
     Ok((msk, pk))

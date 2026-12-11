@@ -94,12 +94,13 @@ mod tests {
         )
         .unwrap();
 
-        Covercrypt::edit_msk(&mut msk, |access_structure| {
+        Covercrypt::edit_msk(&mut msk, |mut access_structure| {
             access_structure.add_attribute(
                 QualifiedAttribute::new("DPT".to_owned(), "Sales".to_owned()),
                 HybridizationStatus::Classic,
                 None,
-            )
+            )?;
+            Ok(access_structure)
         })
         .unwrap();
 
@@ -158,11 +159,12 @@ mod tests {
         .unwrap();
 
         // remove the FIN department
-        Covercrypt::edit_msk(&mut msk, |access_structure| {
+        Covercrypt::edit_msk(&mut msk, |mut access_structure| {
             access_structure.del_attribute(&QualifiedAttribute::new(
                 "DPT".to_owned(),
                 "FIN".to_owned(),
-            ))
+            ))?;
+            Ok(access_structure)
         })
         .unwrap();
 
@@ -216,11 +218,12 @@ mod tests {
         .unwrap();
 
         // remove the FIN department
-        Covercrypt::edit_msk(&mut msk, |access_structure| {
+        Covercrypt::edit_msk(&mut msk, |mut access_structure| {
             access_structure.disable_attribute(&QualifiedAttribute::new(
                 "DPT".to_owned(),
                 "FIN".to_owned(),
-            ))
+            ))?;
+            Ok(access_structure)
         })
         .unwrap();
 
@@ -304,11 +307,12 @@ mod tests {
         .unwrap();
 
         // remove the FIN department
-        Covercrypt::edit_msk(&mut msk, |access_structure| {
+        Covercrypt::edit_msk(&mut msk, |mut access_structure| {
             access_structure.rename_attribute(
                 &QualifiedAttribute::new("DPT".to_owned(), "FIN".to_owned()),
                 "Finance".to_string(),
-            )
+            )?;
+            Ok(access_structure)
         })
         .unwrap();
 

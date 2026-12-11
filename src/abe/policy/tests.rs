@@ -4,28 +4,28 @@ use crate::{
 };
 
 pub fn gen_structure(
-    policy: &mut AccessStructure,
+    mut access_structure: AccessStructure,
     complete: bool,
-) -> Result<(), Error> {
-    policy.add_hierarchy("SEC".to_string())?;
+) -> Result<AccessStructure, Error> {
+    access_structure.add_hierarchy("SEC".to_string())?;
 
-    policy.add_attribute(
+    access_structure.add_attribute(
         QualifiedAttribute::new("SEC".to_owned(), "LOW".to_owned()),
         HybridizationStatus::Classic,
         None,
     )?;
-    policy.add_attribute(
+    access_structure.add_attribute(
         QualifiedAttribute::new("SEC".to_owned(), "MED".to_owned()),
         HybridizationStatus::PostQuantum,
         Some("LOW"),
     )?;
-    policy.add_attribute(
+    access_structure.add_attribute(
         QualifiedAttribute::new("SEC".to_owned(), "TOP".to_owned()),
         HybridizationStatus::Hybridized,
         Some("MED"),
     )?;
 
-    policy.add_anarchy("DPT".to_string())?;
+    access_structure.add_anarchy("DPT".to_string())?;
     [
         ("RD", HybridizationStatus::Classic),
         ("HR", HybridizationStatus::Classic),
@@ -35,7 +35,7 @@ pub fn gen_structure(
     ]
     .into_iter()
     .try_for_each(|(attribute, mode)| {
-        policy.add_attribute(
+        access_structure.add_attribute(
             QualifiedAttribute::new("DPT".to_owned(), attribute.to_owned()),
             mode,
             None,
@@ -43,7 +43,7 @@ pub fn gen_structure(
     })?;
 
     if complete {
-        policy.add_anarchy("CTR".to_string())?;
+        access_structure.add_anarchy("CTR".to_string())?;
         [
             ("EN", HybridizationStatus::Classic),
             ("DE", HybridizationStatus::Classic),
@@ -53,7 +53,7 @@ pub fn gen_structure(
         ]
         .into_iter()
         .try_for_each(|(attribute, mode)| {
-            policy.add_attribute(
+            access_structure.add_attribute(
                 QualifiedAttribute::new("CTR".to_owned(), attribute.to_owned()),
                 mode,
                 None,
@@ -61,13 +61,12 @@ pub fn gen_structure(
         })?;
     }
 
-    Ok(())
+    Ok(access_structure)
 }
 
 #[test]
 fn test_edit_anarchic_attributes() {
-    let mut structure = AccessStructure::new();
-    gen_structure(&mut structure, false).unwrap();
+    let mut structure = gen_structure(AccessStructure::new(), false).unwrap();
 
     assert_eq!(structure.attributes().count(), 8);
 
@@ -198,8 +197,7 @@ fn test_edit_anarchic_attributes() {
 fn test_edit_hierarchic_attributes() {
     use super::QualifiedAttribute;
 
-    let mut structure = AccessStructure::new();
-    gen_structure(&mut structure, false).unwrap();
+    let mut structure = gen_structure(AccessStructure::new(), false).unwrap();
 
     assert_eq!(
         structure

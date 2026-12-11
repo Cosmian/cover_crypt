@@ -433,8 +433,7 @@ mod serialization {
         use crate::abe::gen_structure;
         use cosmian_crypto_core::bytes_ser_de::test_serialization;
 
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
         test_serialization(&structure).unwrap();
 
         let bytes_1 = Serializable::serialize(&structure).unwrap().to_vec();
@@ -452,8 +451,7 @@ mod tests {
 
     #[test]
     fn test_display() {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
         assert_eq!(
             "\
 {
@@ -476,8 +474,8 @@ mod tests {
 
     #[test]
     fn test_combine() {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let mut structure =
+            gen_structure(AccessStructure::new(), false).unwrap();
 
         // There should be `Prod_dim(|dim| + 1)` rights.
         assert_eq!(
@@ -521,8 +519,7 @@ mod tests {
 
     #[test]
     fn test_extended_rights() -> Result<(), Error> {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
 
         {
             let ap = "SEC::LOW";

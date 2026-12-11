@@ -588,12 +588,7 @@ impl ConfigurableKEM {
                 })?;
                 let mut msk = Covercrypt::setup(rng)?;
 
-                Covercrypt::edit_msk(&mut msk, {
-                    |structure| {
-                        *structure = access_structure;
-                        Ok(())
-                    }
-                })?;
+                Covercrypt::edit_msk(&mut msk, |_| Ok(access_structure))?;
 
                 let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
 
@@ -832,8 +827,8 @@ mod tests {
         );
 
         println!("testing CoverCrypt ABE...");
-        let mut access_structure = AccessStructure::new();
-        gen_structure(&mut access_structure, true).unwrap();
+        let access_structure =
+            gen_structure(AccessStructure::new(), true).unwrap();
         let usk_access_policy = AccessPolicy::parse("DPT::MKG").unwrap();
         let enc_access_policy = AccessPolicy::parse("*").unwrap();
 
