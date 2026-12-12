@@ -8,7 +8,7 @@ use cosmian_crypto_core::CsRng;
 
 fn main() {
     let mut rng = CsRng::from_entropy().unwrap();
-    let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
+    let (mut msk, pk) = cc_keygen(&mut rng, false).unwrap();
 
     // The user has a security clearance `Security Level::Top Secret`,
     // and belongs to the finance department (`Department::FIN`).
@@ -16,18 +16,14 @@ fn main() {
         AccessPolicy::parse("Security Level::Top Secret && Department::FIN")
             .unwrap();
 
-    let mut usk = Covercrypt::generate_user_secret_key(
-        &mut rng,
-        &mut msk,
-        &access_policy,
-    )
-    .unwrap();
+    let mut usk =
+        Covercrypt::gen_usk(&mut rng, &mut msk, access_policy.clone()).unwrap();
 
     // Encrypt
     let (_, encrypted_header) = EncryptedHeader::generate(
         &mut rng,
-        &mpk,
-        &access_policy.clone(),
+        &pk,
+        access_policy.clone(),
         None,
         b"",
     )
@@ -43,13 +39,19 @@ fn main() {
 
     //
     // Rekey the user access policy.
-    let mpk = Covercrypt::rekey(&mut msk, &access_policy).unwrap();
+    Covercrypt::rekey(&mut msk, access_policy.clone()).unwrap();
+    let pk =
+        Covercrypt::gen_pk(&msk, AccessPolicy::parse("*").unwrap()).unwrap();
 
-    let enc_policy = AccessPolicy::parse("Security Level::Top Secret").unwrap();
     // Encrypt with rotated attribute
-    let (_, new_encrypted_header) =
-        EncryptedHeader::generate(&mut rng, &mpk, &enc_policy, None, b"")
-            .unwrap();
+    let (_, new_encrypted_header) = EncryptedHeader::generate(
+        &mut rng,
+        &pk,
+        AccessPolicy::parse("Security Level::Top Secret").unwrap(),
+        None,
+        b"",
+    )
+    .unwrap();
 
     // user cannot decrypt the newly encrypted header
     assert!(

@@ -64,7 +64,7 @@ impl AccessStructure {
     /// Generate the set of USK rights described by the given access policy.
     pub fn ap_to_usk_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         self.generate_extended_rights(ap)
     }
@@ -72,7 +72,7 @@ impl AccessStructure {
     /// Generate the set of ciphertext rights described by the given access policy.
     pub fn ap_to_enc_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         self.generate_restricted_rights(ap)
     }
@@ -266,6 +266,15 @@ impl AccessStructure {
             .collect()
     }
 
+    /// Returns all rights defined by this access structure.
+    pub(crate) fn omega_rights(&self) -> Result<BTreeSet<Right>, Error> {
+        let universe = self.0.iter().collect::<Vec<_>>();
+        combine(universe.into_iter().map(|(_, dimension)| dimension))
+            .into_iter()
+            .map(|(ids, _, _)| Right::from_point(ids))
+            .collect()
+    }
+
     /// Retrieves the ID of an attribute.
     #[cfg(test)]
     fn get_attribute_id(
@@ -280,7 +289,7 @@ impl AccessStructure {
     /// dimension in the case of the broadcast attribute.
     fn generate_extended_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         let extend_clause =
             |clause: &[QualifiedAttribute]| -> Result<Vec<Dimension>, Error> {
@@ -293,19 +302,23 @@ impl AccessStructure {
                     .collect()
             };
 
-        ap.to_dnf()
-            .iter()
-            .map(|clause| {
-                extend_clause(clause).map(|extended_attribute| {
-                    combine(extended_attribute.iter())
+        let dnf = ap.to_dnf();
+        if dnf == vec![vec![]] {
+            self.omega_rights()
+        } else {
+            dnf.iter()
+                .map(|clause| {
+                    extend_clause(clause).map(|extended_attribute| {
+                        combine(extended_attribute.iter())
+                    })
                 })
-            })
-            .try_fold(BTreeSet::new(), |s, points| {
-                points?.into_iter().try_fold(s, |mut s, (point, _, _)| {
-                    s.insert(Right::from_point(point)?);
-                    Ok(s)
+                .try_fold(BTreeSet::new(), |s, points| {
+                    points?.into_iter().try_fold(s, |mut s, (point, _, _)| {
+                        s.insert(Right::from_point(point)?);
+                        Ok(s)
+                    })
                 })
-            })
+        }
     }
 
     /// Returns the rights of the points defined by the given access policy.
@@ -319,7 +332,7 @@ impl AccessStructure {
     /// Returns an error if the access policy is invalid.
     fn generate_restricted_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         ap.to_dnf().into_iter().try_fold(
             BTreeSet::new(),
@@ -420,8 +433,7 @@ mod serialization {
         use crate::abe::gen_structure;
         use cosmian_crypto_core::bytes_ser_de::test_serialization;
 
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
         test_serialization(&structure).unwrap();
 
         let bytes_1 = Serializable::serialize(&structure).unwrap().to_vec();
@@ -439,8 +451,7 @@ mod tests {
 
     #[test]
     fn test_display() {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
         assert_eq!(
             "\
 {
@@ -463,8 +474,8 @@ mod tests {
 
     #[test]
     fn test_combine() {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let mut structure =
+            gen_structure(AccessStructure::new(), false).unwrap();
 
         // There should be `Prod_dim(|dim| + 1)` rights.
         assert_eq!(
@@ -508,13 +519,12 @@ mod tests {
 
     #[test]
     fn test_extended_rights() -> Result<(), Error> {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
 
         {
             let ap = "SEC::LOW";
-            let comp_points = structure
-                .generate_extended_rights(&AccessPolicy::parse(ap)?)?;
+            let comp_points =
+                structure.generate_extended_rights(AccessPolicy::parse(ap)?)?;
 
             // Check the rights are the same as the ones manually generated, i.e.:
             // - rights(*)
@@ -536,8 +546,8 @@ mod tests {
 
         {
             let ap = "DPT::HR && SEC::*";
-            let comp_points = structure
-                .generate_extended_rights(&AccessPolicy::parse(ap)?)?;
+            let comp_points =
+                structure.generate_extended_rights(AccessPolicy::parse(ap)?)?;
 
             // Check the rights are the same as the ones manually generated, i.e.:
             // - rights(*)
@@ -623,8 +633,8 @@ mod tests {
 
         {
             let ap = "(DPT::HR || DPT::FIN) && SEC::TOP";
-            let comp_points = structure
-                .generate_extended_rights(&AccessPolicy::parse(ap)?)?;
+            let comp_points =
+                structure.generate_extended_rights(AccessPolicy::parse(ap)?)?;
 
             // Check the rights are the same as the ones manually generated, i.e.:
             // - rights()
@@ -740,7 +750,7 @@ mod tests {
             let ap = "DPT::HR";
             assert_eq!(
                 structure
-                    .generate_extended_rights(&AccessPolicy::parse(ap)?)?
+                    .generate_extended_rights(AccessPolicy::parse(ap)?)?
                     .len(),
                 // The extension of `DPT::HR` is itself and the dimensional
                 // broadcast. No other extensions are required since nothing
@@ -751,7 +761,7 @@ mod tests {
             let ap = "DPT::* && SEC::LOW";
             assert_eq!(
                 structure
-                    .generate_extended_rights(&AccessPolicy::parse(ap)?)?
+                    .generate_extended_rights(AccessPolicy::parse(ap)?)?
                     .len(),
                 // The extension of `DPT::*` is the entire department dimension
                 // (including the dimensional broadcast), while the extension of
@@ -763,7 +773,7 @@ mod tests {
             let ap = "SEC::LOW";
             assert_eq!(
                 structure
-                    .generate_extended_rights(&AccessPolicy::parse(ap)?)?
+                    .generate_extended_rights(AccessPolicy::parse(ap)?)?
                     .len(),
                 // The extension of `SEC::LOW` is itself and the bottom
                 // attribute of the `SEC` dimension.
