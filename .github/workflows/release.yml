@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: Cosmian/reusable_workflows/.github/workflows/release.yml@dcb2798eefaecb9efff605ce39bb02fe76b4b326
+    uses: Cosmian/reusable_workflows/.github/workflows/release.yml@638eae9ed327f337d9b0295da49d745c93fe2dc7
     with:
       old-version: ${{ inputs.old-version }}
       version: ${{ inputs.version }}

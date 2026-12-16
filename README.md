@@ -258,5 +258,9 @@ and trigger tag workflows; the existing publication workflow also needs
 
 The workflow must exist on the default branch (`main`) before GitHub offers
 manual dispatch. Merge the integration into `develop`, then synchronize it into
-`main` before the first release. If finalization fails after creating a release
-branch, inspect and recover that branch before retrying.
+`main` before the first release. Runs are queued, never cancelled. If a run fails after
+creating the release branch or the tag, fix the cause (push a fix to
+`release/X.Y.Z` if its CI failed) and run the workflow again with the same
+versions: it resumes and skips the steps already done. The release is refused
+while `main` has commits absent from the release branch, so `develop` must
+absorb `main` first.
