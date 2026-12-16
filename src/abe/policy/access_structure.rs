@@ -1,32 +1,70 @@
 use crate::{
     Error,
     abe::policy::{
-        AccessPolicy, Attribute, Dimension, EncryptionStatus,
-        QualifiedAttribute, Right, Version, attribute::HybridizationStatus,
+        AccessPolicy, Attribute, BROADCAST, Dimension, EncryptionStatus,
+        QualifiedAttribute, Right, access_policy::Name,
+        attribute::HybridizationStatus,
     },
     data_struct::Dict,
 };
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::{
+    borrow::Borrow,
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    fmt::Display,
+};
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct AccessStructure {
-    version: Version,
-    // Use a map to efficiently find dimensions by name.
-    dimensions: BTreeMap<String, Dimension>,
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct AccessStructure(BTreeMap<Name, Dimension>);
+
+impl Display for AccessStructure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = self
+            .0
+            .iter()
+            .map(|(name, dimension)| {
+                dimension
+                    .get_attributes_name()
+                    .map(|name| {
+                        dimension.get_attribute(name).map(|attr| {
+                            format!(
+                                "\t\t{}: ({:?}, {:?})",
+                                name,
+                                attr.security_mode,
+                                attr.encryption_status
+                            )
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| std::fmt::Error)
+                    .map(|v| {
+                        format!(
+                            "\t{}: {} {{\n{}\n\t}}",
+                            name,
+                            if dimension.is_hierarchical() {
+                                "Hierarchy"
+                            } else {
+                                "Anarchy"
+                            },
+                            v.join(",\n")
+                        )
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .join(",\n");
+        write!(f, "{{\n{}\n}}", s)
+    }
 }
 
 impl AccessStructure {
+    /// Return a new empty access structure.
     pub fn new() -> Self {
-        Self {
-            version: Version::V1,
-            dimensions: BTreeMap::new(),
-        }
+        Self(BTreeMap::new())
     }
 
     /// Generate the set of USK rights described by the given access policy.
     pub fn ap_to_usk_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         self.generate_extended_rights(ap)
     }
@@ -34,7 +72,7 @@ impl AccessStructure {
     /// Generate the set of ciphertext rights described by the given access policy.
     pub fn ap_to_enc_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         self.generate_restricted_rights(ap)
     }
@@ -47,7 +85,8 @@ impl AccessStructure {
     /// Only refreshed keys can decrypt for an access policy belonging to the
     /// semantic space of the new dimension.
     pub fn add_anarchy(&mut self, dimension: String) -> Result<(), Error> {
-        match self.dimensions.entry(dimension) {
+        let name = Name::try_from(dimension)?;
+        match self.0.entry(name) {
             Entry::Occupied(e) => {
                 Err(Error::ExistingDimension(e.key().to_string()))
             }
@@ -66,7 +105,8 @@ impl AccessStructure {
     /// Only refreshed keys can decrypt for an access policy belonging to the
     /// semantic space of the new dimension.
     pub fn add_hierarchy(&mut self, dimension: String) -> Result<(), Error> {
-        match self.dimensions.entry(dimension) {
+        let name = Name::try_from(dimension)?;
+        match self.0.entry(name) {
             Entry::Occupied(e) => {
                 Err(Error::ExistingDimension(e.key().to_string()))
             }
@@ -84,20 +124,19 @@ impl AccessStructure {
     ///
     /// Refreshed keys loose the ability to decrypt for an access policy
     /// belonging to the semantic space of the removed dimension.
-    pub fn del_dimension(&mut self, dimension: &str) -> Result<(), Error> {
-        self.dimensions
-            .remove(dimension)
+    pub fn del_dimension(&mut self, name: &str) -> Result<(), Error> {
+        self.0
+            .remove(name)
             .map(|_| ())
-            .ok_or(Error::DimensionNotFound(dimension.to_string()))
+            .ok_or(Error::DimensionNotFound(name.to_string()))
     }
 
     /// Add the given qualified attribute to the access structure.
     ///
-    /// If the dimension if hierarchical, specifying `after` will set the rank
-    /// of the new attribute to be in-between the existing attribute which name
-    /// is given as `after`, and before the attribute directly higher that
-    /// `after`. Gives the new attribute the lowest rank in case no `after`
-    /// attribute is specified.
+    /// If the dimension if hierarchical, specifying `after` sets the new
+    /// attribute as the smallest attribute greater than the attribute of this
+    /// name. If it is left unspecified, the new attribute becomes the lowest
+    /// attribute of the dimension.
     ///
     /// If `after` does not match any valid attribute, an error is
     /// returned. Specifying `after` when adding a new attribute to an anarchy
@@ -114,16 +153,12 @@ impl AccessStructure {
         security_mode: HybridizationStatus,
         after: Option<&str>,
     ) -> Result<(), Error> {
-        let cnt = self
-            .dimensions
-            .values()
-            .map(Dimension::nb_attributes)
-            .sum::<usize>();
+        let cnt = self.0.values().map(Dimension::nb_attributes).sum::<usize>();
 
-        self.dimensions
-            .get_mut(&attribute.dimension)
+        self.0
+            .get_mut(&*attribute.dimension)
             .ok_or_else(|| {
-                Error::DimensionNotFound(attribute.dimension.clone())
+                Error::DimensionNotFound(attribute.dimension.to_string())
             })?
             .add_attribute(attribute.attribute, security_mode, after, cnt)?;
 
@@ -135,13 +170,13 @@ impl AccessStructure {
     /// Requires USK refresh
     /// ====================
     ///
-    /// Only refreshed keys loose the ability to decrypt for an access policy belonging to the
-    /// semantic space of this attribute.
+    /// Only refreshed keys loose the ability to decrypt for an access policy
+    /// belonging to the semantic space of this attribute.
     pub fn del_attribute(
         &mut self,
         attr: &QualifiedAttribute,
     ) -> Result<(), Error> {
-        if let Some(dim) = self.dimensions.get_mut(&attr.dimension) {
+        if let Some(dim) = self.0.get_mut(&*attr.dimension) {
             dim.remove_attribute(&attr.attribute)
         } else {
             Err(Error::DimensionNotFound(attr.dimension.to_string()))
@@ -154,7 +189,7 @@ impl AccessStructure {
         attribute: &QualifiedAttribute,
         new_name: String,
     ) -> Result<(), Error> {
-        match self.dimensions.get_mut(&attribute.dimension) {
+        match self.0.get_mut(&*attribute.dimension) {
             Some(d) => d.rename_attribute(&attribute.attribute, new_name),
             None => {
                 Err(Error::DimensionNotFound(attribute.dimension.to_string()))
@@ -164,14 +199,14 @@ impl AccessStructure {
 
     /// Lists name of the dimensions hold by this access structure.
     pub fn dimensions(&self) -> impl Iterator<Item = &str> {
-        self.dimensions.keys().map(|d| d.as_str())
+        self.0.keys().map(Borrow::borrow)
     }
 
     /// Returns the dimension with the given name from this access structure.
     ///
     /// Fails if there is no such dimension.
     pub fn get_dimension(&self, name: &str) -> Result<&Dimension, Error> {
-        self.dimensions
+        self.0
             .get(name)
             .ok_or_else(|| Error::DimensionNotFound(name.to_string()))
     }
@@ -180,9 +215,12 @@ impl AccessStructure {
     pub fn attributes(
         &'_ self,
     ) -> impl '_ + Iterator<Item = QualifiedAttribute> {
-        self.dimensions.iter().flat_map(|(dimension, d)| {
-            d.get_attributes_name().map(move |name| {
-                QualifiedAttribute::new(dimension, name.as_str())
+        self.0.iter().flat_map(|(dimension, d)| {
+            d.get_attributes_name().map(move |attribute| {
+                QualifiedAttribute::new(
+                    dimension.to_string(),
+                    attribute.to_string(),
+                )
             })
         })
     }
@@ -193,7 +231,7 @@ impl AccessStructure {
     pub fn get_attribute(
         &self,
         attr: &QualifiedAttribute,
-    ) -> Result<Option<&Attribute>, Error> {
+    ) -> Result<&Attribute, Error> {
         let dimension = self.get_dimension(&attr.dimension)?;
         dimension.get_attribute(&attr.attribute)
     }
@@ -207,7 +245,7 @@ impl AccessStructure {
         &mut self,
         attr: &QualifiedAttribute,
     ) -> Result<(), Error> {
-        match self.dimensions.get_mut(&attr.dimension) {
+        match self.0.get_mut(&*attr.dimension) {
             Some(d) => d.disable_attribute(&attr.attribute),
             None => Err(Error::DimensionNotFound(attr.dimension.to_string())),
         }
@@ -219,12 +257,21 @@ impl AccessStructure {
         &self,
     ) -> Result<BTreeMap<Right, (HybridizationStatus, EncryptionStatus)>, Error>
     {
-        let universe = self.dimensions.iter().collect::<Vec<_>>();
+        let universe = self.0.iter().collect::<Vec<_>>();
         combine(universe.into_iter().map(|(_, dimension)| dimension))
             .into_iter()
             .map(|(ids, mode, status)| {
                 Right::from_point(ids).map(|r| (r, (mode, status)))
             })
+            .collect()
+    }
+
+    /// Returns all rights defined by this access structure.
+    pub(crate) fn omega_rights(&self) -> Result<BTreeSet<Right>, Error> {
+        let universe = self.0.iter().collect::<Vec<_>>();
+        combine(universe.into_iter().map(|(_, dimension)| dimension))
+            .into_iter()
+            .map(|(ids, _, _)| Right::from_point(ids))
             .collect()
     }
 
@@ -234,11 +281,7 @@ impl AccessStructure {
         &self,
         attribute: &QualifiedAttribute,
     ) -> Result<usize, Error> {
-        self.get_attribute(attribute)?.map(Attribute::get_id).ok_or(
-            Error::InvalidAttribute(
-                "broadcast attribute hash no ID".to_owned(),
-            ),
-        )
+        self.get_attribute(attribute).map(Attribute::get_id)
     }
 
     /// Returns the rights associated to the given access policy when extended
@@ -246,7 +289,7 @@ impl AccessStructure {
     /// dimension in the case of the broadcast attribute.
     fn generate_extended_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         let extend_clause =
             |clause: &[QualifiedAttribute]| -> Result<Vec<Dimension>, Error> {
@@ -259,19 +302,23 @@ impl AccessStructure {
                     .collect()
             };
 
-        ap.to_dnf()
-            .iter()
-            .map(|clause| {
-                extend_clause(clause).map(|extended_attribute| {
-                    combine(extended_attribute.iter())
+        let dnf = ap.to_dnf();
+        if dnf == vec![vec![]] {
+            self.omega_rights()
+        } else {
+            dnf.iter()
+                .map(|clause| {
+                    extend_clause(clause).map(|extended_attribute| {
+                        combine(extended_attribute.iter())
+                    })
                 })
-            })
-            .try_fold(BTreeSet::new(), |s, points| {
-                points?.into_iter().try_fold(s, |mut s, (point, _, _)| {
-                    s.insert(Right::from_point(point)?);
-                    Ok(s)
+                .try_fold(BTreeSet::new(), |s, points| {
+                    points?.into_iter().try_fold(s, |mut s, (point, _, _)| {
+                        s.insert(Right::from_point(point)?);
+                        Ok(s)
+                    })
                 })
-            })
+        }
     }
 
     /// Returns the rights of the points defined by the given access policy.
@@ -285,7 +332,7 @@ impl AccessStructure {
     /// Returns an error if the access policy is invalid.
     fn generate_restricted_rights(
         &self,
-        ap: &AccessPolicy,
+        ap: AccessPolicy,
     ) -> Result<BTreeSet<Right>, Error> {
         ap.to_dnf().into_iter().try_fold(
             BTreeSet::new(),
@@ -293,11 +340,21 @@ impl AccessStructure {
                 let point = clause
                     .into_iter()
                     .filter_map(|attr| {
-                        self.get_attribute(&attr)
-                            .map(|attribute| attribute.map(Attribute::get_id))
-                            .transpose()
+                        // Qualified attribute of the form `dim::*` are allowed
+                        // even though `*` is not a valid attribute name, but
+                        // `*::attr` is not allowed.
+                        if attr.dimension != BROADCAST
+                            && attr.attribute == BROADCAST
+                        {
+                            None
+                        } else {
+                            Some(
+                                self.get_attribute(&attr)
+                                    .map(Attribute::get_id),
+                            )
+                        }
                     })
-                    .collect::<Result<_, _>>()?;
+                    .collect::<Result<_, Error>>()?;
                 rights.insert(Right::from_point(point)?);
                 Ok(rights)
             },
@@ -348,15 +405,6 @@ pub fn omega_size(access_structure: &AccessStructure) -> Result<usize, Error> {
     access_structure.omega().map(|o| o.len())
 }
 
-impl Default for AccessStructure {
-    fn default() -> Self {
-        Self {
-            version: Version::V1,
-            dimensions: BTreeMap::new(),
-        }
-    }
-}
-
 mod serialization {
 
     use super::*;
@@ -368,18 +416,15 @@ mod serialization {
         type Error = Error;
 
         fn length(&self) -> usize {
-            self.version.length() + self.dimensions.length()
+            self.0.length()
         }
 
         fn write(&self, ser: &mut Serializer) -> Result<usize, Self::Error> {
-            Ok(self.version.write(ser)? + self.dimensions.write(ser)?)
+            Ok(self.0.write(ser)?)
         }
 
         fn read(de: &mut Deserializer) -> Result<Self, Self::Error> {
-            Ok(Self {
-                version: de.read()?,
-                dimensions: de.read()?,
-            })
+            Ok(Self(de.read()?))
         }
     }
 
@@ -388,13 +433,13 @@ mod serialization {
         use crate::abe::gen_structure;
         use cosmian_crypto_core::bytes_ser_de::test_serialization;
 
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
         test_serialization(&structure).unwrap();
 
-        let bytes_1 = structure.serialize().unwrap().to_vec();
-        let structure_2 = AccessStructure::deserialize(&bytes_1).unwrap();
-        let bytes_2 = structure_2.serialize().unwrap().to_vec();
+        let bytes_1 = Serializable::serialize(&structure).unwrap().to_vec();
+        let structure_2 =
+            <AccessStructure as Serializable>::deserialize(&bytes_1).unwrap();
+        let bytes_2 = Serializable::serialize(&structure_2).unwrap().to_vec();
         assert_eq!(bytes_1, bytes_2);
     }
 }
@@ -405,15 +450,38 @@ mod tests {
     use crate::abe::gen_structure;
 
     #[test]
+    fn test_display() {
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
+        assert_eq!(
+            "\
+{
+	DPT: Anarchy {
+		DEV: (Classic, EncryptDecrypt),
+		FIN: (Classic, EncryptDecrypt),
+		HR: (Classic, EncryptDecrypt),
+		MKG: (Classic, EncryptDecrypt),
+		RD: (Classic, EncryptDecrypt)
+	},
+	SEC: Hierarchy {
+		LOW: (Classic, EncryptDecrypt),
+		MED: (PostQuantum, EncryptDecrypt),
+		TOP: (Hybridized, EncryptDecrypt)
+	}
+}",
+            structure.to_string()
+        );
+    }
+
+    #[test]
     fn test_combine() {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let mut structure =
+            gen_structure(AccessStructure::new(), false).unwrap();
 
         // There should be `Prod_dim(|dim| + 1)` rights.
         assert_eq!(
-            combine(structure.dimensions.values()).len(),
+            combine(structure.0.values()).len(),
             structure
-                .dimensions
+                .0
                 .values()
                 .map(|d| d.attributes().count() + 1)
                 .product::<usize>()
@@ -428,7 +496,10 @@ mod tests {
         .into_iter()
         .try_for_each(|(attribute, mode)| {
             structure.add_attribute(
-                QualifiedAttribute::new("Country", attribute),
+                QualifiedAttribute::new(
+                    "Country".to_owned(),
+                    attribute.to_owned(),
+                ),
                 mode,
                 None,
             )
@@ -437,9 +508,9 @@ mod tests {
 
         // There should be `Prod_dim(|dim| + 1)` rights.
         assert_eq!(
-            combine(structure.dimensions.values()).len(),
+            combine(structure.0.values()).len(),
             structure
-                .dimensions
+                .0
                 .values()
                 .map(|dim| dim.attributes().count() + 1)
                 .product::<usize>()
@@ -448,13 +519,12 @@ mod tests {
 
     #[test]
     fn test_extended_rights() -> Result<(), Error> {
-        let mut structure = AccessStructure::new();
-        gen_structure(&mut structure, false).unwrap();
+        let structure = gen_structure(AccessStructure::new(), false).unwrap();
 
         {
             let ap = "SEC::LOW";
-            let comp_points = structure
-                .generate_extended_rights(&AccessPolicy::parse(ap)?)?;
+            let comp_points =
+                structure.generate_extended_rights(AccessPolicy::parse(ap)?)?;
 
             // Check the rights are the same as the ones manually generated, i.e.:
             // - rights(*)
@@ -464,18 +534,20 @@ mod tests {
             // The broadcast.
             rights.insert(Right::from_point(vec![])?);
 
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "LOW"),
-                )?])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "LOW".to_owned(),
+                ))?,
+            ])?);
 
             assert_eq!(comp_points, rights);
         }
 
         {
             let ap = "DPT::HR && SEC::*";
-            let comp_points = structure
-                .generate_extended_rights(&AccessPolicy::parse(ap)?)?;
+            let comp_points =
+                structure.generate_extended_rights(AccessPolicy::parse(ap)?)?;
 
             // Check the rights are the same as the ones manually generated, i.e.:
             // - rights(*)
@@ -492,57 +564,77 @@ mod tests {
             rights.insert(Right::from_point(vec![])?);
 
             // rights(DPT::HR, SEC::⊥)
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("DPT", "HR"),
-                )?])?);
-
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "HR"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "LOW"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
             ])?);
 
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "HR"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "MED"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "LOW".to_owned(),
+                ))?,
             ])?);
 
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "HR"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "TOP"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "MED".to_owned(),
+                ))?,
+            ])?);
+
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "TOP".to_owned(),
+                ))?,
             ])?);
 
             // rights(DPT::*, SEC::LOW)
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "LOW"),
-                )?])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "LOW".to_owned(),
+                ))?,
+            ])?);
 
             // rights(DPT::*, SEC::MID)
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "MED"),
-                )?])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "MED".to_owned(),
+                ))?,
+            ])?);
 
             // rights(DPT::*, SEC::TOP)
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "TOP"),
-                )?])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "TOP".to_owned(),
+                ))?,
+            ])?);
 
             assert_eq!(comp_points, rights);
         }
 
         {
             let ap = "(DPT::HR || DPT::FIN) && SEC::TOP";
-            let comp_points = structure
-                .generate_extended_rights(&AccessPolicy::parse(ap)?)?;
+            let comp_points =
+                structure.generate_extended_rights(AccessPolicy::parse(ap)?)?;
 
             // Check the rights are the same as the ones manually generated, i.e.:
             // - rights()
@@ -554,66 +646,100 @@ mod tests {
 
             rights.insert(Right::from_point(vec![])?);
 
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("DPT", "FIN"),
-                )?])?);
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("DPT", "HR"),
-                )?])?);
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "LOW"),
-                )?])?);
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "MED"),
-                )?])?);
-            rights
-                .insert(Right::from_point(vec![structure.get_attribute_id(
-                    &QualifiedAttribute::new("SEC", "TOP"),
-                )?])?);
-
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "FIN"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "LOW"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "FIN".to_owned(),
+                ))?,
             ])?);
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "HR"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "LOW"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+            ])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "LOW".to_owned(),
+                ))?,
+            ])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "MED".to_owned(),
+                ))?,
+            ])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "TOP".to_owned(),
+                ))?,
             ])?);
 
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "HR"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "MED"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "FIN".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "LOW".to_owned(),
+                ))?,
+            ])?);
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "LOW".to_owned(),
+                ))?,
             ])?);
 
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "FIN"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "MED"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "MED".to_owned(),
+                ))?,
             ])?);
 
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "HR"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "TOP"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "FIN".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "MED".to_owned(),
+                ))?,
             ])?);
 
             rights.insert(Right::from_point(vec![
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("DPT", "FIN"))?,
-                structure
-                    .get_attribute_id(&QualifiedAttribute::new("SEC", "TOP"))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "HR".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "TOP".to_owned(),
+                ))?,
+            ])?);
+
+            rights.insert(Right::from_point(vec![
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "DPT".to_owned(),
+                    "FIN".to_owned(),
+                ))?,
+                structure.get_attribute_id(&QualifiedAttribute::new(
+                    "SEC".to_owned(),
+                    "TOP".to_owned(),
+                ))?,
             ])?);
 
             assert_eq!(comp_points, rights);
@@ -624,7 +750,7 @@ mod tests {
             let ap = "DPT::HR";
             assert_eq!(
                 structure
-                    .generate_extended_rights(&AccessPolicy::parse(ap)?)?
+                    .generate_extended_rights(AccessPolicy::parse(ap)?)?
                     .len(),
                 // The extension of `DPT::HR` is itself and the dimensional
                 // broadcast. No other extensions are required since nothing
@@ -635,7 +761,7 @@ mod tests {
             let ap = "DPT::* && SEC::LOW";
             assert_eq!(
                 structure
-                    .generate_extended_rights(&AccessPolicy::parse(ap)?)?
+                    .generate_extended_rights(AccessPolicy::parse(ap)?)?
                     .len(),
                 // The extension of `DPT::*` is the entire department dimension
                 // (including the dimensional broadcast), while the extension of
@@ -647,7 +773,7 @@ mod tests {
             let ap = "SEC::LOW";
             assert_eq!(
                 structure
-                    .generate_extended_rights(&AccessPolicy::parse(ap)?)?
+                    .generate_extended_rights(AccessPolicy::parse(ap)?)?
                     .len(),
                 // The extension of `SEC::LOW` is itself and the bottom
                 // attribute of the `SEC` dimension.

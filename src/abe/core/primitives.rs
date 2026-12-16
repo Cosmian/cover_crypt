@@ -2,7 +2,7 @@ use crate::{
     Error,
     abe::{
         core::{
-            KmacSignature, MIN_TRACING_LEVEL, MasterPublicKey, MasterSecretKey,
+            KmacSignature, MIN_TRACING_LEVEL, MasterSecretKey, PublicKey,
             Revision, RightPublicKey, RightSecretKey, SEED_LENGTH,
             SHARED_SECRET_LENGTH, SIGNATURE_LENGTH, SIGNING_KEY_LENGTH,
             TAG_LENGTH, TracingSecretKey, UserId, UserSecretKey, XEnc,
@@ -18,7 +18,7 @@ use cosmian_crypto_core::{
     Secret, SymmetricKey,
     bytes_ser_de::Serializable,
     reexport::{
-        rand_core::{CryptoRngCore, RngCore},
+        rand_core::CryptoRng,
         tiny_keccak::{Hasher, Kmac, Sha3},
     },
     traits::{KEM, NIKE, Seedable},
@@ -49,7 +49,7 @@ fn xor_in_place<const LENGTH: usize>(
     lhs
 }
 
-fn shuffle<T>(xs: &mut [T], rng: &mut impl RngCore) {
+fn shuffle<T>(xs: &mut [T], rng: &mut impl CryptoRng) {
     for i in 0..xs.len() {
         let j = rng.next_u32() as usize % xs.len();
         xs.swap(i, j);
@@ -178,7 +178,7 @@ fn generate_U<'a>(
 /// Generates new MSK with the given tracing level.
 pub fn setup(
     tracing_level: usize,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<MasterSecretKey, Error> {
     if tracing_level < MIN_TRACING_LEVEL {
         return Err(Error::OperationNotPermitted(format!(
@@ -208,7 +208,7 @@ pub fn setup(
 ///
 /// If the MSK has a signing key, signs the USK.
 pub fn usk_keygen(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     msk: &mut MasterSecretKey,
     coordinates: BTreeSet<Right>,
 ) -> Result<UserSecretKey, Error> {
@@ -220,6 +220,7 @@ pub fn usk_keygen(
     let signature = sign(msk, &id, &coordinate_keys)?;
 
     Ok(UserSecretKey {
+        rev: msk.rev,
         id,
         ps: msk.tsk.tracers.iter().map(|(_, Pi)| Pi).cloned().collect(),
         secrets: coordinate_keys,
@@ -239,7 +240,7 @@ fn h_encaps<'a>(
             &'a <MlKem as KEM<{ MlKem::KEY_LENGTH }>>::EncapsulationKey,
         ),
     >,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(Secret<SHARED_SECRET_LENGTH>, XEnc), Error> {
     let encs = subkeys
         .into_iter()
@@ -281,7 +282,7 @@ fn post_quantum_encaps<'a>(
     subkeys: impl IntoIterator<
         Item = &'a <MlKem as KEM<{ MlKem::KEY_LENGTH }>>::EncapsulationKey,
     >,
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
 ) -> Result<(Secret<SHARED_SECRET_LENGTH>, XEnc), Error> {
     let encs = subkeys
         .into_iter()
@@ -353,14 +354,14 @@ fn pre_quantum_encaps<'a>(
 ///
 /// Returns an error in case the public key is missing for some coordinate.
 pub fn encaps(
-    rng: &mut impl CryptoRngCore,
-    mpk: &MasterPublicKey,
+    rng: &mut impl CryptoRng,
+    pk: &PublicKey,
     encryption_set: &BTreeSet<Right>,
 ) -> Result<(Secret<SHARED_SECRET_LENGTH>, XEnc), Error> {
     // A typed key container would avoid the need for casting in the match arms
     // but would also involve additional overhead.
     let (is_hybridized, mut coordinate_keys) =
-        mpk.select_subkeys(encryption_set)?;
+        pk.select_subkeys(encryption_set)?;
 
     // Shuffling must be performed *before* generating the final encapsulations
     // in order to have a deterministic digest.
@@ -371,7 +372,7 @@ pub fn encaps(
     match is_hybridized {
         HybridizationStatus::Classic => {
             let r = G_hash(&S)?;
-            let c = mpk.set_traps(&r);
+            let c = pk.set_traps(&r);
 
             let subkeys = coordinate_keys.into_iter().map(|subkey| {
                 if let RightPublicKey::PreQuantum { H } = subkey {
@@ -394,7 +395,7 @@ pub fn encaps(
         }
         HybridizationStatus::Hybridized => {
             let r = G_hash(&S)?;
-            let c = mpk.set_traps(&r);
+            let c = pk.set_traps(&r);
 
             let subkeys = coordinate_keys.into_iter().map(|subkey| {
                 if let RightPublicKey::Hybridized { H, ek } = subkey {
@@ -492,7 +493,7 @@ fn attempt_post_quantum_decaps(
 /// Attempts opening the Covercrypt encapsulation using the given USK. Returns
 /// the encapsulated key upon success, otherwise returns `None`.
 pub fn decaps(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     usk: &UserSecretKey,
     encapsulation: &XEnc,
 ) -> Result<Option<Secret<SHARED_SECRET_LENGTH>>, Error> {
@@ -508,7 +509,7 @@ pub fn decaps(
     }
 
     fn partial_post_quantum_decaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         usk: &UserSecretKey,
         tag: &[u8; TAG_LENGTH],
         encs: &[(
@@ -544,7 +545,7 @@ pub fn decaps(
     }
 
     fn partial_hybridized_decaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         usk: &UserSecretKey,
         c: &[<ElGamal as NIKE>::PublicKey],
         tag: &[u8; TAG_LENGTH],
@@ -590,7 +591,7 @@ pub fn decaps(
     }
 
     fn partial_pre_quantum_decaps(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         usk: &UserSecretKey,
         c: &[<ElGamal as NIKE>::PublicKey],
         tag: &[u8; TAG_LENGTH],
@@ -969,7 +970,7 @@ pub fn prune(msk: &mut MasterSecretKey, coordinates: &BTreeSet<Right>) {
 /// - otherwise, secrets from the USK that do not belong to the MSK are removed,
 ///   and secrets from the MSK that do not belong to the USK are added.
 pub fn refresh(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     msk: &mut MasterSecretKey,
     usk: &mut UserSecretKey,
     keep_old_rights: bool,

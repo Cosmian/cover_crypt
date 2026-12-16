@@ -2,14 +2,9 @@ use crate::Error;
 use cosmian_crypto_core::bytes_ser_de::{
     Deserializer, Serializable, Serializer,
 };
-use serde::{Deserialize, Serialize};
 use std::{convert::TryFrom, fmt::Debug, ops::BitOr};
 
-pub const BROADCAST: &str = "*";
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HybridizationStatus {
     Classic,
     PostQuantum,
@@ -48,9 +43,7 @@ impl Serializable for HybridizationStatus {
 
 /// Whether to provide an encryption key in the master public key for this
 /// attribute.
-#[derive(
-    Copy, Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq,
-)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum EncryptionStatus {
     #[default]
     EncryptDecrypt,
@@ -103,9 +96,7 @@ impl Serializable for EncryptionStatus {
     }
 }
 
-#[derive(
-    Hash, PartialEq, Eq, Clone, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Hash, PartialEq, Eq, Clone, PartialOrd, Ord)]
 pub enum Version {
     Tag(String),
     Num(usize),
@@ -113,10 +104,7 @@ pub enum Version {
 
 /// A qualified attribute is composed of a dimension and attribute names and an
 /// optional version number or tag.
-#[derive(
-    Hash, PartialEq, Eq, Clone, PartialOrd, Ord, Serialize, Deserialize,
-)]
-#[serde(try_from = "&str", into = "String")]
+#[derive(Hash, PartialEq, Eq, Clone, PartialOrd, Ord)]
 pub struct QualifiedAttribute {
     pub dimension: String,
     pub attribute: String,
@@ -124,12 +112,12 @@ pub struct QualifiedAttribute {
 }
 
 impl QualifiedAttribute {
-    /// Creates a qualified attribute with the given dimension and attribute names.
-    #[must_use]
-    pub fn new(dimension: &str, name: &str) -> Self {
+    /// Creates a qualified attribute with the given dimension and attribute
+    /// names.
+    pub fn new(dimension: String, attribute: String) -> Self {
         Self {
-            dimension: dimension.to_owned(),
-            attribute: name.to_owned(),
+            dimension,
+            attribute,
             version: None,
         }
     }
@@ -140,15 +128,15 @@ impl Debug for QualifiedAttribute {
         match &self.version {
             Some(Version::Tag(tag)) => f.write_fmt(format_args!(
                 "{}::{}@{}",
-                self.dimension, self.attribute, tag
+                &*self.dimension, &*self.attribute, tag
             )),
             Some(Version::Num(num)) => f.write_fmt(format_args!(
                 "{}::{}@{}",
-                self.dimension, self.attribute, num
+                &*self.dimension, &*self.attribute, num
             )),
             None => f.write_fmt(format_args!(
                 "{}::{}",
-                self.dimension, self.attribute,
+                &*self.dimension, &*self.attribute,
             )),
         }
     }
@@ -166,23 +154,16 @@ impl From<QualifiedAttribute> for String {
     }
 }
 
-impl From<(&str, &str)> for QualifiedAttribute {
-    fn from(input: (&str, &str)) -> Self {
-        Self {
-            dimension: input.0.to_owned(),
-            attribute: input.1.to_owned(),
-            version: None,
-        }
+impl From<(String, String)> for QualifiedAttribute {
+    fn from(value: (String, String)) -> Self {
+        let (dimension, attribute) = value;
+        Self::new(dimension, attribute)
     }
 }
 
-impl From<(String, String)> for QualifiedAttribute {
-    fn from(input: (String, String)) -> Self {
-        Self {
-            dimension: input.0,
-            attribute: input.1,
-            version: None,
-        }
+impl From<(&str, &str)> for QualifiedAttribute {
+    fn from(value: (&str, &str)) -> Self {
+        Self::from((value.0.to_owned(), value.1.to_owned()))
     }
 }
 
@@ -208,7 +189,7 @@ impl TryFrom<&str> for QualifiedAttribute {
             )));
         }
 
-        Ok(Self::new(dimension.trim(), component.trim()))
+        Ok(Self::from((dimension.trim(), component.trim())))
     }
 }
 

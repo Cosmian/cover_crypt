@@ -4,11 +4,11 @@ use cosmian_cover_crypt::{
     AccessPolicy, api::Covercrypt, encrypted_header::EncryptedHeader,
     test_utils::cc_keygen,
 };
-use cosmian_crypto_core::{CsRng, reexport::rand_core::SeedableRng};
+use cosmian_crypto_core::CsRng;
 
 fn main() {
-    let mut rng = CsRng::from_entropy();
-    let (mut msk, mpk) = cc_keygen(&mut rng, false).unwrap();
+    let mut rng = CsRng::from_entropy().unwrap();
+    let (mut msk, pk) = cc_keygen(&mut rng, false).unwrap();
 
     // The user has a security clearance `Security Level::Top Secret`,
     // and belongs to the finance department (`Department::FIN`).
@@ -16,45 +16,47 @@ fn main() {
         AccessPolicy::parse("Security Level::Top Secret && Department::FIN")
             .unwrap();
 
-    let mut usk = Covercrypt::generate_user_secret_key(
-        &mut rng,
-        &mut msk,
-        &access_policy,
-    )
-    .unwrap();
+    let mut usk =
+        Covercrypt::gen_usk(&mut rng, &mut msk, access_policy.clone()).unwrap();
 
     // Encrypt
     let (_, encrypted_header) = EncryptedHeader::generate(
         &mut rng,
-        &mpk,
-        &access_policy.clone(),
+        &pk,
+        access_policy.clone(),
         None,
-        None,
+        b"",
     )
     .unwrap();
 
     // The user is able to decrypt the encrypted header.
     assert!(
         encrypted_header
-            .decrypt(&mut rng, &usk, None)
+            .decrypt(&mut rng, &usk, b"")
             .unwrap()
             .is_some()
     );
 
     //
     // Rekey the user access policy.
-    let mpk = Covercrypt::rekey(&mut msk, &access_policy).unwrap();
+    Covercrypt::rekey(&mut msk, access_policy.clone()).unwrap();
+    let pk =
+        Covercrypt::gen_pk(&msk, AccessPolicy::parse("*").unwrap()).unwrap();
 
-    let enc_policy = AccessPolicy::parse("Security Level::Top Secret").unwrap();
     // Encrypt with rotated attribute
-    let (_, new_encrypted_header) =
-        EncryptedHeader::generate(&mut rng, &mpk, &enc_policy, None, None)
-            .unwrap();
+    let (_, new_encrypted_header) = EncryptedHeader::generate(
+        &mut rng,
+        &pk,
+        AccessPolicy::parse("Security Level::Top Secret").unwrap(),
+        None,
+        b"",
+    )
+    .unwrap();
 
     // user cannot decrypt the newly encrypted header
     assert!(
         new_encrypted_header
-            .decrypt(&mut rng, &usk, None)
+            .decrypt(&mut rng, &usk, b"")
             .unwrap()
             .is_none()
     );
@@ -65,7 +67,7 @@ fn main() {
     // The user with refreshed key is able to decrypt the newly encrypted header.
     assert!(
         new_encrypted_header
-            .decrypt(&mut rng, &usk, None)
+            .decrypt(&mut rng, &usk, b"")
             .unwrap()
             .is_some()
     );
@@ -73,7 +75,7 @@ fn main() {
     // But it cannot decrypt old ciphertexts
     assert!(
         encrypted_header
-            .decrypt(&mut rng, &usk, None)
+            .decrypt(&mut rng, &usk, b"")
             .unwrap()
             .is_none()
     );

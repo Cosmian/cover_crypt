@@ -29,7 +29,7 @@ This is a benchmark comparison report.
 
 ### Key serialization
 
-|        | `MSK`                    | `MPK`                            | `USK 1 partition`                  |
+|        | `MSK`                    | `PK`                            | `USK 1 partition`                  |
 |:-------|:-------------------------|:---------------------------------|:---------------------------------- |
 |        | `12.48 us` (**1.00x**) | `101.83 us` (*8.16x slower*)   | `900.00 ns` (**13.87x faster**)  |
 

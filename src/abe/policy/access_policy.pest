@@ -3,17 +3,17 @@ WHITESPACE   =  _{ " " | "\t" | "\n" }
 alpha = { 'a'..'z' | 'A'..'Z' }
 digit = { '0'..'9' }
 separator = { "-" }
-ident = _{ alpha ~ (alpha | digit | separator)* }
+ident = @{ alpha ~ (alpha | digit)* ~ (separator ~ (alpha | digit)+)* }
 
 and = { "&&" }
 or  = { "||" }
 op  = _{ and | or }
 
 broadcast           = @{ "*" }
-dimension           = @{ ident }
+dimension           = { ident }
 attribute           = @{ broadcast | ident }
 version_number      = @{ digit+ }
-tag                 = @{ ident }
+tag                 = { ident }
 delim               = _{ "::" }
 version             = _{ "@" ~ (version_number | tag) }
 qualified_attribute = { dimension ~ delim ~ attribute ~ !delim  ~ version? }

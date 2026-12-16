@@ -1,14 +1,14 @@
 #![allow(clippy::type_complexity)]
 use crate::{
-    AccessPolicy, AccessStructure, Covercrypt, Error, MasterPublicKey,
-    MasterSecretKey, UserSecretKey, XEnc,
+    AccessPolicy, AccessStructure, Covercrypt, Error, MasterSecretKey,
+    PublicKey, UserSecretKey, XEnc,
     providers::kem::mlkem::{MlKem512, MlKem768},
     traits::KemAc,
 };
 use cosmian_crypto_core::{
     CryptoBaseError,
     bytes_ser_de::{Deserializer, Serializable, Serializer},
-    reexport::rand_core::CryptoRngCore,
+    reexport::rand_core::CryptoRng,
     traits::{KEM, cyclic_group_to_kem::GenericKem},
 };
 use cosmian_openssl_provider::{hash::Sha256, kem::MonadicKEM, p256::P256};
@@ -280,7 +280,7 @@ impl ConfigurableKemEk {
                 >>::EncapsulationKey::deserialize(&bytes)
                 .map(|_| ())
             }
-            KemTag::Abe => MasterPublicKey::deserialize(&bytes)
+            KemTag::Abe => PublicKey::deserialize(&bytes)
                 .map(|_| ())
                 .map_err(|e| CryptoBaseError::GenericDeserializationError(e.to_string())),
         }
@@ -411,7 +411,7 @@ impl Serializable for ConfigurableKemEnc {
 
 #[allow(clippy::type_complexity)]
 fn generic_keygen<const KEY_LENGTH: usize, Kem: KEM<KEY_LENGTH>>(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     tag: KemTag,
 ) -> Result<(ConfigurableKemDk, ConfigurableKemEk), Error>
 where
@@ -439,7 +439,7 @@ where
 }
 
 fn generic_enc<const KEY_LENGTH: usize, Kem: KEM<KEY_LENGTH>>(
-    rng: &mut impl CryptoRngCore,
+    rng: &mut impl CryptoRng,
     ek: &ConfigurableKemEk,
 ) -> Result<(Zeroizing<Vec<u8>>, ConfigurableKemEnc), Error> {
     let tag = ek.get_tag();
@@ -534,7 +534,7 @@ pub struct ConfigurableKEM;
 impl ConfigurableKEM {
     #[allow(clippy::too_many_arguments)]
     pub fn keygen(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         tag: KemTag,
         access_structure: Option<AccessStructure>,
     ) -> Result<(ConfigurableKemDk, ConfigurableKemEk), Error> {
@@ -586,21 +586,24 @@ impl ConfigurableKEM {
                             .to_owned(),
                     )
                 })?;
-                let (mut msk, _) = Covercrypt::setup(rng)?;
-                msk.access_structure = access_structure;
-                let mpk = Covercrypt::update_msk(&mut msk)?;
+                let mut msk = Covercrypt::setup(rng)?;
+
+                Covercrypt::edit_msk(&mut msk, |_| Ok(access_structure))?;
+
+                let pk = Covercrypt::gen_pk(&msk, AccessPolicy::parse("*")?)?;
+
                 Ok((
                     ConfigurableKemDk(tag, msk.serialize()?),
-                    ConfigurableKemEk(tag, mpk.serialize()?),
+                    ConfigurableKemEk(tag, pk.serialize()?),
                 ))
             }
         }
     }
 
     pub fn enc(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         ek: &ConfigurableKemEk,
-        access_policy: Option<&AccessPolicy>,
+        access_policy: Option<AccessPolicy>,
     ) -> Result<(Zeroizing<Vec<u8>>, ConfigurableKemEnc), Error> {
         match ek.get_tag() {
             KemTag::PreQuantum(PreQuantumKemTag::P256) => {
@@ -651,8 +654,8 @@ impl ConfigurableKEM {
                     )
                 })?;
                 let tag = ek.get_tag();
-                let mpk = MasterPublicKey::deserialize(ek.get_bytes())?;
-                let (key, enc) = Covercrypt::encaps(rng, &mpk, ap)?;
+                let pk = PublicKey::deserialize(ek.get_bytes())?;
+                let (key, enc) = Covercrypt::encaps(rng, &pk, ap)?;
                 Ok((
                     key.serialize()?,
                     ConfigurableKemEnc(tag, enc.serialize()?),
@@ -662,7 +665,7 @@ impl ConfigurableKEM {
     }
 
     pub fn dec(
-        rng: &mut impl CryptoRngCore,
+        rng: &mut impl CryptoRng,
         dk: &ConfigurableKemDk,
         enc: &ConfigurableKemEnc,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
@@ -745,10 +748,7 @@ impl ConfigurableKEM {
 mod tests {
     use super::*;
     use crate::gen_structure;
-    use cosmian_crypto_core::{
-        CsRng, bytes_ser_de::test_serialization,
-        reexport::rand_core::SeedableRng,
-    };
+    use cosmian_crypto_core::{CsRng, bytes_ser_de::test_serialization};
 
     #[test]
     fn test_tag_serialization() {
@@ -774,9 +774,9 @@ mod tests {
 
     #[test]
     fn test_configurable_kem() {
-        let mut rng = CsRng::from_entropy();
+        let mut rng = CsRng::from_entropy().unwrap();
 
-        fn run_test(rng: &mut impl CryptoRngCore, tag: KemTag) {
+        fn run_test(rng: &mut impl CryptoRng, tag: KemTag) {
             let (dk, ek) = ConfigurableKEM::keygen(rng, tag, None).unwrap();
             test_serialization(&dk).unwrap();
             test_serialization(&ek).unwrap();
@@ -827,12 +827,12 @@ mod tests {
         );
 
         println!("testing CoverCrypt ABE...");
-        let mut access_structure = AccessStructure::new();
-        gen_structure(&mut access_structure, true).unwrap();
+        let access_structure =
+            gen_structure(AccessStructure::new(), true).unwrap();
         let usk_access_policy = AccessPolicy::parse("DPT::MKG").unwrap();
         let enc_access_policy = AccessPolicy::parse("*").unwrap();
 
-        let (msk, mpk) = ConfigurableKEM::keygen(
+        let (msk, pk) = ConfigurableKEM::keygen(
             &mut rng,
             KemTag::Abe,
             Some(access_structure),
@@ -840,16 +840,12 @@ mod tests {
         .unwrap();
         let tag = msk.get_tag();
         let mut msk = MasterSecretKey::deserialize(msk.get_bytes()).unwrap();
-        let usk = Covercrypt::generate_user_secret_key(
-            &mut rng,
-            &mut msk,
-            &usk_access_policy,
-        )
-        .unwrap();
+        let usk =
+            Covercrypt::gen_usk(&mut rng, &mut msk, usk_access_policy).unwrap();
         let usk =
             ConfigurableKemDk::new(tag, usk.serialize().unwrap()).unwrap();
         let (key, enc) =
-            ConfigurableKEM::enc(&mut rng, &mpk, Some(&enc_access_policy))
+            ConfigurableKEM::enc(&mut rng, &pk, Some(enc_access_policy))
                 .unwrap();
         let key_ = ConfigurableKEM::dec(&mut rng, &usk, &enc).unwrap();
         assert_eq!(key, key_);

@@ -1,19 +1,11 @@
+use super::error::Error;
+use cosmian_crypto_core::bytes_ser_de::Serializable;
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, btree_map::Entry},
-    fmt::{self, Debug},
-    marker::PhantomData,
-    mem::swap,
+    fmt::Debug,
+    mem::replace,
 };
-
-use cosmian_crypto_core::bytes_ser_de::Serializable;
-use serde::{
-    Deserialize, Deserializer, Serialize,
-    de::{MapAccess, Visitor},
-    ser::SerializeMap,
-};
-
-use super::error::Error;
 
 type Index = usize;
 
@@ -42,9 +34,10 @@ impl<K: Ord, V> Dict<K, V> {
     }
 
     /// Inserts a new entry with a given key.
+    ///
     /// If a given key already exists, the entry will be overwritten without
-    /// changing the order.
-    /// Otherwise, new entries are simply pushed at the end.
+    /// changing the order.  Otherwise, new entries are simply pushed at the
+    /// end.
     pub fn insert(&mut self, key: K, value: V) -> Option<V>
     where
         K: Clone,
@@ -64,10 +57,16 @@ impl<K: Ord, V> Dict<K, V> {
     }
 
     /// Removes the entry corresponding to the given key.
+    ///
     /// To maintain order, all inserted entries after the removed one will be
     /// shifted by one and the indices map will be updated accordingly.
+    ///
     /// Compared to a regular `HashMap`, this operation is O(n).
-    pub fn remove(&mut self, key: &K) -> Option<V> {
+    pub fn remove<Q>(&mut self, key: &Q) -> Option<V>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         let entry_index = self.indices.remove(key)?;
 
         self.indices
@@ -79,13 +78,14 @@ impl<K: Ord, V> Dict<K, V> {
     }
 
     /// Updates the key for a given entry while retaining the current order.
-    pub fn update_key(
+    pub fn update_key<Q>(
         &mut self,
-        old_key: &K,
-        mut new_key: K,
+        old_key: &Q,
+        new_key: K,
     ) -> Result<(), Error>
     where
-        K: Clone + Debug,
+        K: Clone + Debug + Borrow<Q>,
+        Q: Debug + Ord + ?Sized,
     {
         // Get index from old_key
         let index_entry = *self
@@ -93,15 +93,13 @@ impl<K: Ord, V> Dict<K, V> {
             .get(old_key)
             .ok_or(Error::missing_entry(old_key))?;
 
-        match self.indices.entry(new_key.clone()) {
+        match self.indices.entry(new_key) {
             Entry::Occupied(e) => Err(Error::existing_entry(e.key())),
             Entry::Vacant(e) => {
-                // Insert new key inside indices
+                let new_key = e.key().clone();
                 e.insert(index_entry);
-                // Remove old key from indices
                 let _ = self.indices.remove(old_key);
-                // Replace old_key with new_key inside entries
-                swap(&mut self.entries[index_entry].0, &mut new_key);
+                let _ = replace(&mut self.entries[index_entry].0, new_key);
                 Ok(())
             }
         }
@@ -180,82 +178,6 @@ impl<K: Ord + Clone, V> FromIterator<(K, V)> for Dict<K, V> {
     }
 }
 
-impl<K, V> Serialize for Dict<K, V>
-where
-    K: Ord + Serialize,
-    V: Serialize,
-{
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        let mut map = serializer.serialize_map(Some(self.len()))?;
-        for (k, v) in self.iter() {
-            map.serialize_entry(k, v)?;
-        }
-        map.end()
-    }
-}
-
-struct DictVisitor<K, V>
-where
-    K: Ord,
-{
-    marker: PhantomData<fn() -> Dict<K, V>>,
-}
-
-impl<K, V> DictVisitor<K, V>
-where
-    K: Ord,
-{
-    fn new() -> Self {
-        Self {
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<'de, K, V> Visitor<'de> for DictVisitor<K, V>
-where
-    K: Ord + Clone + Deserialize<'de>,
-    V: Deserialize<'de>,
-{
-    type Value = Dict<K, V>;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        formatter.write_str("a Dict")
-    }
-
-    // Create a `Dict` from an abstract map provided by the Deserializer.
-    // This abstract map should preserve the item's order during the
-    // deserialization.
-    fn visit_map<M>(self, mut access: M) -> Result<Self::Value, M::Error>
-    where
-        M: MapAccess<'de>,
-    {
-        let mut map = Dict::new();
-
-        while let Some((key, value)) = access.next_entry()? {
-            map.insert(key, value);
-        }
-
-        Ok(map)
-    }
-}
-
-impl<'de, K, V> Deserialize<'de> for Dict<K, V>
-where
-    K: Ord + Clone + Deserialize<'de>,
-    V: Deserialize<'de>,
-{
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        deserializer.deserialize_map(DictVisitor::new())
-    }
-}
-
 impl<K, V> Serializable for Dict<K, V>
 where
     K: Ord + Serializable,
@@ -286,6 +208,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use cosmian_crypto_core::bytes_ser_de::test_serialization;
+
     use super::*;
 
     #[test]
@@ -359,21 +283,6 @@ mod tests {
         d.insert("ID3".to_string(), "Baz".to_string());
         d.remove(&"ID2".to_string());
         d.insert("ID4".to_string(), "Bar2".to_string());
-
-        // serialize
-        let data = serde_json::to_vec(&d).unwrap();
-
-        // can be read as a hashmap but this the order will be lost
-        let map: BTreeMap<String, String> =
-            serde_json::from_slice(&data).unwrap();
-        assert_eq!(map.len(), d.len());
-        assert!(map.contains_key("ID1"));
-        assert!(map.contains_key("ID3"));
-        assert!(map.contains_key("ID4"));
-
-        // deserialization as dict will keep the order
-        let d2: Dict<String, String> = serde_json::from_slice(&data).unwrap();
-        assert_eq!(d2.len(), d.len());
-        assert_eq!(d2.iter().collect::<Vec<_>>(), d.iter().collect::<Vec<_>>());
+        test_serialization(&d).unwrap()
     }
 }

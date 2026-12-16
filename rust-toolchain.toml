@@ -1,4 +1,3 @@
 [toolchain]
-channel = "1.97.0"
-profile = "minimal"
+channel = "stable"
 components = ["rustfmt", "clippy"]
