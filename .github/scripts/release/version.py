@@ -26,6 +26,8 @@ def main():
     if sys.argv[1:] == ['prepare']:
         if current != old:
             raise SystemExit(f'Current version is {current}, not {old}')
+        if tuple(map(int, new.split('.'))) < tuple(map(int, old.split('.'))):
+            raise SystemExit(f'Release version {new} is older than {old}')
         if old != new:
             pattern = rf'(?m)^(version\s*=\s*"){re.escape(old)}(".*)$'
             updated, count = re.subn(pattern, rf'\g<1>{new}\g<2>', text, count=1)

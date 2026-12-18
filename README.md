@@ -248,19 +248,36 @@ The developer documentation can be found on [doc.rs](https://docs.rs/cosmian_cov
 
 ## Releasing
 
-Publish the required CryptoCore crates and providers before releasing CoverCrypt.
-Prepare the release notes in `CHANGELOG.md`, then run **Prepare a CoverCrypt
-release** with the current and new versions. The workflow checks the version,
-tests the crate, and checks publication against crates.io before creating the
-tag. It requires `RELEASE_TOKEN` with permission to push the protected branches
-and trigger tag workflows; the existing publication workflow also needs
-`CRATES_IO`.
+Before the first release (`cosmian_crypto_core` crates referenced by `git` in
+`Cargo.toml`), publish the required CryptoCore crates and providers, then point
+`Cargo.toml` at their crates.io versions: `cargo publish` (also run as a dry run
+by the workflow) refuses git dependencies without a version.
+
+1. Merge the release notes into `develop`: `CHANGELOG.md` must contain a
+   `## [X.Y.Z]` entry there, since the workflow checks `develop`.
+2. Run **Prepare a CoverCrypt release** (`release.yml`) with the current and new
+   versions. It bumps the version, tests the crate, checks crates.io, then
+   creates `release/X.Y.Z`, and finally tags, merges into `main` and `develop`
+   and deletes the branch. Passing equal versions means "already prepared" (the
+   bump is already on `develop`). A version older than the current one is
+   refused.
+3. The tag triggers `ci.yml`, which publishes to crates.io.
+
+Secrets: `PAT_TOKEN` (organization secret; a personal access token with `repo`
+and `workflow` scopes whose owner can push the protected `main` and `develop`
+and tags, so that the tag triggers the publication workflow) and `CRATES_IO`
+(crates.io token for the publication).
 
 The workflow must exist on the default branch (`main`) before GitHub offers
 manual dispatch. Merge the integration into `develop`, then synchronize it into
-`main` before the first release. Runs are queued, never cancelled. If a run fails after
-creating the release branch or the tag, fix the cause (push a fix to
-`release/X.Y.Z` if its CI failed) and run the workflow again with the same
-versions: it resumes and skips the steps already done. The release is refused
-while `main` has commits absent from the release branch, so `develop` must
-absorb `main` first.
+`main` before the first release, **with merge commits** (never squash or
+rebase): the release is refused while `main` has non-merge commits absent from
+the release branch, so `develop` must absorb `main` first. Runs are queued,
+never cancelled. If a run fails after creating the release branch (for example
+the CI of `release/X.Y.Z`), push a fix to that branch and run the workflow again
+with the same versions: it resumes and skips the steps already done.
+
+Once the tag is pushed the release branch is deleted, so re-running the workflow
+fails with "nothing to resume". If the crates.io publication fails after that
+(for example a missing `CRATES_IO`), fix the cause and re-run the failed
+`ci.yml` run of the tag.

@@ -40,6 +40,35 @@ class ReleaseTest(unittest.TestCase):
         self.run_release('prepare')
         self.assertIn('version = "16.0.2"', Path('Cargo.toml').read_text())
 
+    def test_prepare_only_changes_the_package_version(self):
+        Path('Cargo.toml').write_text(
+            '[package]\nname = "cosmian_cover_crypt"\nversion = "16.0.1"\n'
+            '[dependencies]\nserde = { version = "16.0.1" }\n'
+        )
+        self.run_release('prepare')
+        text = Path('Cargo.toml').read_text()
+        self.assertIn('version = "16.0.2"', text)
+        self.assertIn('serde = { version = "16.0.1" }', text)
+
+    def test_prepare_with_equal_versions_is_a_no_op(self):
+        before = Path('Cargo.toml').read_text()
+        self.run_release('prepare', NEW_VERSION='16.0.1')
+        self.assertEqual(before, Path('Cargo.toml').read_text())
+
+    def test_prepare_rejects_downgrade(self):
+        with self.assertRaisesRegex(SystemExit, 'older'):
+            self.run_release('prepare', NEW_VERSION='16.0.0')
+        self.assertIn('version = "16.0.1"', Path('Cargo.toml').read_text())
+
+    def test_unexpected_package_and_mode_are_rejected(self):
+        with self.assertRaisesRegex(SystemExit, 'Expected prepare or verify'):
+            self.run_release('publish')
+        Path('Cargo.toml').write_text(
+            '[package]\nname = "other"\nversion = "16.0.1"\n'
+        )
+        with self.assertRaisesRegex(SystemExit, 'package name'):
+            self.run_release('prepare')
+
     def test_prepare_rejects_mismatched_and_malformed_versions(self):
         for old in ('16.0.0', '16.0.1;echo bad', ''):
             with self.subTest(old=old), self.assertRaises(SystemExit):
