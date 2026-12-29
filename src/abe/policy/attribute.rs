@@ -2,7 +2,7 @@ use crate::Error;
 use cosmian_crypto_core::bytes_ser_de::{
     Deserializer, Serializable, Serializer,
 };
-use std::{convert::TryFrom, fmt::Debug, ops::BitOr};
+use std::{convert::TryFrom, fmt::Debug, ops::BitOr, str::FromStr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HybridizationStatus {
@@ -167,10 +167,10 @@ impl From<(&str, &str)> for QualifiedAttribute {
     }
 }
 
-impl TryFrom<&str> for QualifiedAttribute {
-    type Error = Error;
+impl FromStr for QualifiedAttribute {
+    type Err = Error;
 
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (dimension, component) = s.split_once("::").ok_or_else(|| {
             Error::InvalidAttribute(format!(
                 "at least one separator '::' expected in {s}"
@@ -193,6 +193,14 @@ impl TryFrom<&str> for QualifiedAttribute {
     }
 }
 
+impl TryFrom<&str> for QualifiedAttribute {
+    type Error = Error;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        s.parse()
+    }
+}
+
 impl Serializable for QualifiedAttribute {
     type Error = Error;
 
@@ -210,5 +218,38 @@ impl Serializable for QualifiedAttribute {
             attribute: de.read()?,
             version: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_qualified_attribute_from_str() {
+        let expected = QualifiedAttribute::from(("SEC", "TOP"));
+        assert_eq!("SEC::TOP".parse::<QualifiedAttribute>().unwrap(), expected);
+        assert_eq!(
+            " SEC :: TOP ".parse::<QualifiedAttribute>().unwrap(),
+            expected
+        );
+        assert_eq!(QualifiedAttribute::try_from("SEC::TOP").unwrap(), expected);
+
+        for invalid in ["", "SECTOP", "SEC::TOP::LOW", "::TOP", "SEC::"] {
+            assert!(
+                matches!(
+                    invalid.parse::<QualifiedAttribute>(),
+                    Err(Error::InvalidAttribute(_))
+                ),
+                "{invalid}"
+            );
+            assert!(
+                matches!(
+                    QualifiedAttribute::try_from(invalid),
+                    Err(Error::InvalidAttribute(_))
+                ),
+                "{invalid}"
+            );
+        }
     }
 }
