@@ -94,6 +94,10 @@ repos:
       - id: stable-cargo-format
       - id: cargo-dry-publish
         args: [--allow-dirty]
+        # Manual while cosmian_crypto_core is a Git dependency: `cargo publish`
+        # needs a version published on crates.io.
+        # Run with `pre-commit run --hook-stage manual cargo-dry-publish`.
+        stages: [manual]
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.4.0
