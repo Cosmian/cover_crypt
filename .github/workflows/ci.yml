@@ -15,6 +15,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Run test script
         run: |
+          python3 -m unittest discover -s tests -p '*_test.py'
           bash .github/scripts/cargo.sh
   cargo-publish:
     needs:
